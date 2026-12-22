@@ -105,7 +105,7 @@ func isWrite(c, p string) bool {
 	case "actions":
 		return p == "rerun"
 	case "cs":
-		return p == "start" || p == "stop" || p == "new" || p == "delete"
+		return p == "new" || p == "delete"
 	}
 	return false
 }
@@ -274,14 +274,10 @@ func (a *App) write(args []string) error {
 				return e
 			}
 			target = "/user/codespaces/" + esc(r.Name)
-			if p == "delete" {
-				if arg(args, 3) != r.Name {
-					return errors.New("deletion can lose unsaved work · cs delete N EXACT-NAME --apply")
-				}
-				method = "DELETE"
-			} else {
-				target += "/" + p
+			if p != "delete" || arg(args, 3) != r.Name {
+				return errors.New("deletion can lose unsaved work · cs delete N EXACT-NAME --apply")
 			}
+			method = "DELETE"
 		}
 	}
 	if target == "" {

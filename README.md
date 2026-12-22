@@ -1,19 +1,66 @@
-# X_git · α_2
+# X_git · α_3
 
 [X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 05 / GitHub · Launch with `x_work git` or `x_git`.
 
 A GitHub terminal for PowerShell and CMD. Run `x_git`, `x_work git`, or pick 5 in X_work.
-Use `x_git --demo` for an isolated example. `x_git --help` lists commands.
+Use `x_git --demo` for an isolated example. `x_git --help` shows grouped command examples, including the flags and the list each command expects.
+
+## Finding a command
+
+From PowerShell or CMD, look up a command without signing in.
+
+```powershell
+x_git --help
+x_git --help pr
+x_git --help cs ssh
+x_git ci --help
+```
+
+At the `x_git` prompt, use `help`, `help edit` or `? review`. Help preserves the current list, so you can look up an action and still use its row number. To practice offline, start `x_git --demo` and enter these lines in order.
+
+```text
+pr
+help pr
+read 01
+ci 01
+cs
+cs ssh 01
+q
+```
+
+The last Codespaces command only previews the connection. Remote actions require a final `--apply`. Local actions such as downloading a file or discarding a draft take effect immediately.
 
 ## Getting around
 
 - Home shows GitHub's contribution calendar and pinned repositories. Type `month` for a Monday-first calendar (15:16 means 16 contributions on the 15th), `week` for seven dated bars or `year` for the original heatmap. Interactive sessions remember the view. The activity radar always describes the full year.
 - Use `prev` and `next` to page, `day YYYY-MM-DD` to check a date, `month YYYY-MM` to jump to a month, or `week YYYY-MM-DD` to select the end of a week. Dates follow the calendar returned by GitHub. Zero means no contributions, a dash means unavailable. Narrow windows show individual dates. `profile USER` opens another profile.
 - `repo` lists accessible repositories. `repo open OWNER/REPO` reads a branch snapshot. `ls`, `cd 1`, `cd ..`, `pwd`, `find NAME`, `cat 2`, `history FILE`, `blame FILE` and `branch REF` work without cloning. `refresh` on the directory view resolves the branch again unless a draft is active.
-- `search repo TEXT`, `search user LOGIN`, `grep TEXT`, `inbox`, `issue`, `pr`, `actions`, `release` and `cs` display numbered results. Use `open N` or a bare number. `issue 42` and `pr 42` refer to GitHub numbers. Use `next` and `prev` on paginated lists.
+- `search repo TEXT`, `search user LOGIN`, `grep TEXT`, `inbox`, `issue`, `pr`, `actions`, `release` and `cs` display numbered results. Use `open N` or a bare number. Inside a repository, `issue 42` and `pr 42` refer to GitHub numbers. Use `next` and `prev` on paginated lists.
 - `read N` marks a notification as read only with `--apply`. `open N` previews. `reply N TEXT`, `label N TEXT`, `approve N HEAD_SHA`, `merge N HEAD_SHA` and other remote writes also require a final `--apply`. Creating a release creates a GitHub draft. Codespaces and workflow runs can incur charges.
 - `pin N` and `unpin N` manage additional local favorites. They leave GitHub profile pins intact.
 - Use `--no-color` or `--json` before a command. JSON is intended for profile and list output. Interactive color follows X_work, including when NO_COLOR=1.
+
+## Conversations and checks
+
+On the home PR list, use `01`, `open 01`, `read 01`, `cd 01` or `pr 01` to read the first result. At home, `pr #3` looks for that GitHub number in the current list and shows choices if several repositories match. Inside a repository, `pr 3` still uses the GitHub number. The same selection rules apply to issues.
+
+The reader separates the description, events, reviews and comments. Use `md README.md` or open a numbered Markdown file to render it. Use `cat` for the source.
+
+| Command | Effect |
+| --- | --- |
+| `label 01 needs review` / `unlabel 01 needs review` | Add or remove one label |
+| `draft 01` / `ready 01` | Convert an open PR to draft or mark it ready for review |
+| `review 01` / `review request 01 @USER` | Read the discussion or request a reviewer |
+| `approve 01 SHA` / `changes 01 SHA TEXT` | Review the specific commit shown in the PR |
+| `ci 01` / `ci rerun 01 CHECK_ID` | List checks or request a rerun for the current head |
+
+Actions use list positions. Append `--apply` to submit a change. GitHub permissions and the check provider determine whether a rerun is available. Reruns may consume CI minutes.
+
+## Codespaces
+
+Run `cs` to select by number. `cs ssh 01` previews the operation. `cs ssh 01 --apply` connects in the current terminal using GitHub CLI and OpenSSH. The active GitHub CLI account must match x_git. A stopped instance starts on demand. On SSH exit, including a failed connection, the client attempts to stop only an instance it started. Existing running instances stay running. A manual `cs start 01 --apply` keeps the instance running until stopped or timed out.
+
+Wait for the shutdown confirmation. If the terminal closes abruptly or the network fails, use `cs`, `cs status 01` and, if needed, `cs stop 01 --apply`. Running instances consume compute. Stopped instances still use storage.
 
 ## Editing
 

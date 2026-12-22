@@ -22,7 +22,7 @@ func (sample) RoundTrip(r *http.Request) (*http.Response, error) {
 	const repo = "demo/terminal"
 	const body = "package main\n\nfunc main() { println(\"hello\") }\n"
 	const meta = `{"full_name":"demo/terminal","default_branch":"main","language":"Go","description":"A tiny terminal app"}`
-	const issue = `{"number":7,"title":"Improve terminal colors","body":"Can we add mint?","state":"open","user":{"login":"river"}}`
+	const issue = `{"number":7,"repository_url":"https://api.github.com/repos/demo/terminal","title":"Improve terminal colors","body":"Can we add **mint**?\n- [x] Add a sample","created_at":"2026-02-04T01:00:00Z","labels":[{"name":"design"}],"state":"open","user":{"login":"river"}}`
 	const commit = `{"sha":"abcd1234","commit":{"message":"Add example","tree":{"sha":"root"}}}`
 	if r.Body != nil {
 		defer r.Body.Close()
@@ -87,7 +87,13 @@ func (sample) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "/issues/7":
 		data = issue
 	case "/pulls/7":
-		data = `{"head":{"sha":"abcd1234"}}`
+		data = `{"head":{"sha":"abcd1234","ref":"colors"},"base":{"ref":"main"},"requested_reviewers":[{"login":"demo"}]}`
+	case "/issues/7/timeline":
+		data = `[{"event":"labeled","actor":{"login":"river"},"label":{"name":"design"},"created_at":"2026-02-04T01:03:00Z"},{"event":"commented","user":{"login":"demo"},"body":"Sounds good.","created_at":"2026-02-04T01:15:00Z"}]`
+	case "/pulls/7/comments":
+		data = `[{"user":{"login":"river"},"body":"Check **contrast**.","path":"main.go","line":5,"created_at":"2026-02-04T01:10:00Z"}]`
+	case "/commits/abcd1234/check-runs":
+		data = `{"check_runs":[{"id":123,"name":"unit tests","status":"completed","conclusion":"success"}]}`
 	case "/issues/7/comments":
 		data = `[{"user":{"login":"demo"},"body":"Sounds good."}]`
 	case "/actions/runs":

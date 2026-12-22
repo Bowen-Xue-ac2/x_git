@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const version = "α_2"
+const version = "α_3"
 
 type config struct {
 	Active   string
@@ -125,37 +125,14 @@ func (a *App) prefix() string {
 	return "x_git " + short(p, 55)
 }
 
-const help = `
-  X_GIT  α_2     GitHub in your terminal
-
-  home  profile [USER]  login  account [NUMBER|LOGIN]  logout  auth
-  month [YYYY-MM]  week [ENDING-YYYY-MM-DD]  day YYYY-MM-DD  year
-  prev / next move by one month or seven days. Dates follow GitHub.
-  repo [all|private|public|owned|org ORG|open OWNER/REPO]
-  repo new NAME [public]  repo fork OWNER/REPO  clone [OWNER/REPO] DEST
-  stars  pin N  unpin N  star N  unstar N  refresh  next  prev
-  open N  cd PATH  ..  pwd  ls  tree  find TEXT  branch [REF]
-  cat FILE  raw FILE  head FILE  tail FILE  download FILE DEST
-  log [FILE]  history FILE  diff [BASE...HEAD]  blame FILE
-  search [repo|code|issue|pr|user|commit] QUERY  / QUERY  grep TEXT
-  inbox [all|done]  mentions  assigned  review  read N  done N  mute N
-  issue [ID|new TITLE]  pr [ID|diff ID|checks ID|new BASE TITLE]
-  reply N TEXT  close N  reopen N  assign N @USER  label N LABEL
-  approve N SHA  changes N SHA TEXT  comment N SHA FILE LINE TEXT  merge N SHA
-  actions [logs N DEST.zip|watch N|rerun N]  release [latest|assets N|new TAG TITLE]
-  cs [list|status N|new|start N|stop N|delete N]
-  vim FILE  touch FILE  mkdir DIR  rm FILE  mv SRC DEST  upload LOCAL PATH
-  status  add FILE|.  discard FILE  commit -m MESSAGE  push [NEW-BRANCH]
-
-  Remote changes require --apply. Use quotes for spaces.
-  N is a list number. ID is a GitHub number. Tab completes, q quits.
-  Drafts are in memory. quit! discards all drafts. No clone required.
-`
-
 var commands = strings.Fields("home profile month week day year heatmap radar login account logout auth repo clone stars pin unpin star unstar refresh next prev open cd pwd ls tree find branch cat raw head tail download log history diff blame search grep inbox unread mentions assigned review read done mute issue pr reply close reopen assign label approve changes comment merge actions release cs vim touch mkdir rm mv upload status add discard commit push help exit")
 
+func init() { commands = append(commands, "md", "draft", "ready", "unlabel", "ci") }
 func (a *App) hints(words []string) []console.Hint {
 	var h []console.Hint
+	if len(words) == 1 && (words[0] == "help" || words[0] == "?") {
+		return a.hints(nil)
+	}
 	if len(words) == 0 {
 		for _, c := range commands {
 			h = append(h, console.Hint{Text: c})
@@ -164,6 +141,11 @@ func (a *App) hints(words []string) []console.Hint {
 	}
 	for _, v := range map[string][]string{"repo": {"open", "private", "public", "org", "owned", "all"}, "search": {"repo", "code", "pr", "user", "issue", "commit"}, "cs": {"list", "status", "start", "stop", "new", "delete"}, "pr": {"new", "diff", "checks"}, "actions": {"logs", "watch", "rerun"}}[words[0]] {
 		h = append(h, console.Hint{Text: v})
+	}
+	if len(words) == 1 {
+		if v := map[string]string{"cs": "ssh", "ci": "rerun", "review": "request"}[words[0]]; v != "" {
+			h = append(h, console.Hint{Text: v})
+		}
 	}
 	if words[0] == "account" {
 		for _, s := range a.cfg.Accounts {
@@ -182,13 +164,20 @@ func (a *App) hints(words []string) []console.Hint {
 func Command(s console.Streams) *cobra.Command {
 	a := &App{Streams: s, width: 96, page: 1}
 	var plain bool
-	cmd := &cobra.Command{Use: "x_git [command]", Long: help, Version: version, SilenceUsage: true, SilenceErrors: true, RunE: func(cmd *cobra.Command, args []string) error {
-		a.ctx = cmd.Context()
+	setDisplay := func() {
 		if w, _, e := term.GetSize(int(os.Stdout.Fd())); e == nil && w > 0 {
 			a.width = max(w, 28)
 		}
 		if plain || a.jsonOut {
 			a.Color = false
+		}
+	}
+	cmd := &cobra.Command{Use: "x_git [command]", Short: "GitHub in your terminal", Version: version, SilenceUsage: true, SilenceErrors: true, RunE: func(cmd *cobra.Command, args []string) error {
+		a.ctx = cmd.Context()
+		setDisplay()
+		// Help must also work without a profile, a keyring or a network.
+		if topic, ok := helpTopic(args); ok {
+			return a.showHelp(topic)
 		}
 		if a.demo {
 			a.client = hub.Demo()
@@ -229,6 +218,12 @@ func Command(s console.Streams) *cobra.Command {
 		a.CanExit = func() bool { return len(a.changes) == 0 }
 		return a.Loop(a.prefix, a.hints, a.run)
 	}}
+	cmd.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
+		setDisplay()
+		if err := a.showHelp(cmd.Flags().Args()); err != nil {
+			fmt.Fprintln(cmd.ErrOrStderr(), err)
+		}
+	})
 	cmd.Flags().BoolVar(&a.demo, "demo", false, "offline sample account")
 	cmd.Flags().BoolVar(&plain, "no-color", false, "plain colors")
 	cmd.Flags().BoolVar(&a.jsonOut, "json", false, "JSON profile and lists")
@@ -248,6 +243,9 @@ func (a *App) run(args []string) error {
 	if len(args) == 0 {
 		return nil
 	}
+	if topic, ok := helpTopic(args); ok {
+		return a.showHelp(topic)
+	}
 	c := strings.ToLower(args[0])
 	p := arg(args, 1)
 	if c == "month" || c == "week" || c == "year" || c == "day" {
@@ -264,10 +262,6 @@ func (a *App) run(args []string) error {
 	}
 	if c == "repo" && (p == "new" || p == "fork") {
 		return a.write(args)
-	}
-	if c == "?" || c == "help" {
-		a.print("%s", help)
-		return nil
 	}
 	if _, e := strconv.Atoi(c); e == nil {
 		return a.run([]string{"open", c})
@@ -318,6 +312,22 @@ func (a *App) run(args []string) error {
 		}
 		return a.home(p)
 	}
+	if c == "md" {
+		return a.file("md", tail(args, 1), "")
+	}
+	if c == "read" && len(args) == 2 {
+		if r, err := a.pick(p); err == nil {
+			switch r.Kind {
+			case "issue", "pr":
+				return a.thread(r)
+			case "file":
+				return a.open(p)
+			}
+		}
+	}
+	if c == "draft" || c == "ready" || c == "ci" || c == "unlabel" || c == "review" && p != "" {
+		return a.prAction(args)
+	}
 	if c == "open" {
 		return a.open(p)
 	}
@@ -341,6 +351,9 @@ func (a *App) run(args []string) error {
 	}
 	if strings.Contains(" vim touch mkdir upload mv rm status add discard commit push ", " "+c+" ") || c == "diff" && p == "" {
 		return a.edit(args)
+	}
+	if c == "cs" && (p == "start" || p == "stop" || p == "ssh") {
+		return a.csSession(args)
 	}
 	if isWrite(c, p) {
 		return a.write(args)

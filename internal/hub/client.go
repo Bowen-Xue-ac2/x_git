@@ -43,7 +43,18 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 			return err
 		}
 	}
-	read := method == "GET" || path == "/graphql"
+	return c.request(ctx, method, path, b, out, method == "GET" || path == "/graphql")
+}
+
+// GraphQL writes must obey the same offline, authorization and cache rules as REST writes.
+func (c *Client) Mutate(ctx context.Context, query string, vars map[string]string, out any) error {
+	b, err := json.Marshal(map[string]any{"query": query, "variables": vars})
+	if err != nil {
+		return err
+	}
+	return c.request(ctx, "POST", "/graphql", b, out, false)
+}
+func (c *Client) request(ctx context.Context, method, path string, b []byte, out any, read bool) error {
 	if !read && c.Token == "" {
 		return errors.New("login required")
 	}
@@ -51,6 +62,8 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return errors.New("offline demo · write disabled")
 	}
 	key := path + string(b)
+	// A stale Codespace state could lead to stopping another session.
+	cacheable := read && !strings.HasPrefix(path, "/user/codespaces")
 	if c.cache == nil {
 		c.Clear()
 	}
@@ -58,7 +71,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		c.Clear()
 	}
 	data := c.cache[key]
-	if !read || time.Since(data.at) > time.Minute {
+	if !cacheable || time.Since(data.at) > time.Minute {
 		req, err := http.NewRequestWithContext(ctx, method, "https://api.github.com"+path, bytes.NewReader(b))
 		if err != nil {
 			return errors.New("invalid request")
@@ -68,7 +81,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		}
 		req.Header.Set("User-Agent", "x_git-alpha-1")
 		req.Header.Set("Accept", "application/vnd.github+json")
-		if body != nil {
+		if len(b) != 0 {
 			req.Header.Set("Content-Type", "application/json")
 		}
 		res, err := c.HTTP.Do(req)
@@ -102,7 +115,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 			return errors.New("response incomplete or larger than 16 MiB")
 		}
 		data = cached{time.Now(), buf}
-		if read && len(buf) < 1<<20 {
+		if cacheable && len(buf) < 1<<20 {
 			if len(c.cache) >= 80 {
 				c.Clear()
 			}

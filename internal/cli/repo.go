@@ -90,6 +90,8 @@ func (a *App) cd(s string) error {
 			return a.enter(r.Name, "", "")
 		case "dir":
 			s = "/" + r.Path
+		case "pr", "issue":
+			return a.thread(r)
 		default:
 			return errors.New("use open for a file or item")
 		}
@@ -124,6 +126,10 @@ func (a *App) open(s string) error {
 	case "repo", "dir":
 		return a.cd(s)
 	case "file":
+		switch strings.ToLower(path.Ext(r.Path)) {
+		case ".md", ".markdown", ".mdown":
+			return a.file("md", s, "")
+		}
 		return a.file("cat", s, "")
 	case "branch":
 		return a.enter(a.here.Repo, r.Name, "")
@@ -279,6 +285,10 @@ func (a *App) file(c, s, dest string) error {
 	}
 	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
 		return errors.New("binary file · use download N DEST")
+	}
+	if c == "md" {
+		a.markdown(string(data))
+		return nil
 	}
 	if c == "raw" && !a.TTY {
 		_, e = a.Out.Write(data)

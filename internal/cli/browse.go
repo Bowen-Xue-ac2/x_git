@@ -166,7 +166,7 @@ func (a *App) browse(c string, args []string) error {
 			return a.csDetail(r)
 		}
 		if p != "" && p != "list" {
-			return errors.New("cs list | status N | new | start N | stop N | delete N")
+			return errors.New("cs list | status N | ssh N | new | start N | stop N | delete N")
 		}
 	case "branch", "actions", "release", "history", "log", "diff":
 		if repo == "" {
@@ -316,6 +316,9 @@ func (a *App) browse(c string, args []string) error {
 		rows = append(rows, r)
 	}
 	a.last = args
+	if c == "cs" && a.TTY && len(rows) > 0 {
+		a.printHint("cs ssh N --apply  ·  stops on exit only if started here")
+	}
 	if len(list) == 30 && len(rows) < 30 {
 		a.printHint("Filtered page · use next to continue")
 	}
@@ -335,42 +338,34 @@ func (a *App) selected(kind, s string) (row, error) {
 }
 func (a *App) numbered(kind, s string) (row, error) {
 	n, e := strconv.Atoi(strings.TrimPrefix(s, "#"))
-	if e != nil || n < 1 || a.here.Repo == "" {
-		return row{}, errors.New("enter a repository and use a GitHub issue or PR number")
+	if e != nil || n < 1 {
+		return row{}, errors.New("use a positive number")
+	}
+	if a.here.Repo == "" {
+		if !strings.HasPrefix(s, "#") {
+			return a.selected(kind, s)
+		}
+		var match row
+		var choices []string
+		for i, r := range a.rows {
+			if r.Kind == kind && r.Number == n {
+				match = r
+				choices = append(choices, fmt.Sprintf("open %02d (%s)", i+1, clean(r.Repo)))
+			}
+		}
+		switch len(choices) {
+		case 0:
+			return row{}, fmt.Errorf("#%d missing from this list · open a repository or refresh", n)
+		case 1:
+			return match, nil
+		default:
+			return row{}, fmt.Errorf("#%d matches multiple repositories · %s", n, strings.Join(choices, " or "))
+		}
 	}
 	return row{Repo: a.here.Repo, Kind: kind, Number: n}, nil
 }
 func object(r row) string { return fmt.Sprintf("/repos/%s/issues/%d", r.Repo, r.Number) }
 func pull(r row) string   { return fmt.Sprintf("/repos/%s/pulls/%d", r.Repo, r.Number) }
-func (a *App) thread(r row) error {
-	if r.Number <= 0 || !validRepo(r.Repo) || r.Kind == "notice" && r.Path != "Issue" && r.Path != "PullRequest" {
-		a.print("  %s · %s\n", clean(r.Name), clean(r.Info))
-		return nil
-	}
-	var v item
-	if e := a.client.Get(a.ctx, object(r), &v); e != nil {
-		return e
-	}
-	if r.Kind == "pr" || r.Path == "PullRequest" {
-		var pr item
-		if err := a.client.Get(a.ctx, pull(r), &pr); err != nil {
-			return err
-		}
-		a.print("  Head  %s\n", clean(pr.Head.SHA))
-	}
-	a.print("\n  %s · %s#%d · @%s · %s\n%s\n", a.Strong(console.Mint, clean(v.Title)), r.Repo, r.Number, clean(v.User.Login), clean(v.State), console.Safe(v.Body))
-	var msgs []item
-	if e := a.client.Get(a.ctx, object(r)+"/comments?per_page=100", &msgs); e != nil {
-		return e
-	}
-	for _, m := range msgs {
-		a.print("\n  %s\n%s\n", a.Paint(console.Sky, "@"+clean(m.User.Login)), console.Safe(m.Body))
-	}
-	if len(msgs) == 100 {
-		a.printHint("Showing first 100 comments")
-	}
-	return nil
-}
 func (a *App) patches(v item) {
 	for _, f := range v.Files {
 		a.print("\n  %s\n", clean(f.Filename))
@@ -403,21 +398,5 @@ func (a *App) commitInfo(r row) error {
 	}
 	a.print("  %s\n", console.Safe(v.Commit.Message))
 	a.patches(v)
-	return nil
-}
-func (a *App) checks(r row) error {
-	var pr item
-	if e := a.client.Get(a.ctx, pull(r), &pr); e != nil {
-		return e
-	}
-	var v struct {
-		Checks []item `json:"check_runs"`
-	}
-	if e := a.client.Get(a.ctx, a.baseURL()+"/commits/"+esc(pr.Head.SHA)+"/check-runs", &v); e != nil {
-		return e
-	}
-	for _, x := range v.Checks {
-		a.print("  %s · %s\n", clean(x.Name), clean(x.Status+" "+x.Conclusion))
-	}
 	return nil
 }
