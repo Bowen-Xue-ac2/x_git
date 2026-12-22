@@ -27,5 +27,9 @@ Use `login` for a hidden token prompt and OS keyring storage. Switch with `accou
 
 ## Development
 
+From an X_WORK checkout, run `git submodule update --init -- x_git` at the hub root and then `Set-Location x_git`. For a standalone checkout, clone [x_git](https://github.com/Bowen-Xue-ac2/x_git) directly. Both use the same source and build commands.
+
 Go 1.26 or newer. Run `go test ./...`, `go vet ./...`, then `go build -trimpath -o x_git.exe .`.
 The console package adapts X_notion's line editor and X_mail palette. The demo transport handles requests locally. Tests use no credentials.
+
+Before publishing a signed change, check that the committer email belongs to your GitHub account and is on the uploaded GPG key. Local GnuPG verification alone does not establish the GitHub account mapping.
