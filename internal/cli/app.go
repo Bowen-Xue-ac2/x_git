@@ -1,0 +1,362 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/Bowen-Xue-ac2/x_git/internal/console"
+	"github.com/Bowen-Xue-ac2/x_git/internal/hub"
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+const version = "α_2"
+
+type config struct {
+	Active   string
+	Accounts []string
+	Pins     map[string][]string
+	Shared   map[string]bool
+}
+type row struct {
+	Kind, Name, Path, Repo, ID, Info, Ref string
+	Number                                int
+}
+type location struct{ Repo, Ref, Dir, SHA, Tree string }
+type App struct {
+	console.Streams
+	ctx                 context.Context
+	client              *hub.Client
+	cfg                 config
+	cfgFile, user       string
+	view                string
+	width               int
+	loop, demo, jsonOut bool
+	here, prev          location
+	rows                []row
+	last                []string
+	page                int
+	changes             map[string]*change
+	pending             string
+}
+
+func clean(s string) string { return strings.Join(strings.Fields(console.Safe(s)), " ") }
+func short(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:max(0, n-1)]) + "…"
+	}
+	return s
+}
+func arg(args []string, i int) string {
+	if i < len(args) {
+		return args[i]
+	}
+	return ""
+}
+func tail(args []string, i int) string {
+	if i >= len(args) {
+		return ""
+	}
+	return strings.Join(args[i:], " ")
+}
+func (a *App) print(format string, v ...any) { fmt.Fprintf(a.Out, format, v...) }
+func (a *App) mode() string {
+	if a.demo {
+		return "DEMO · OFFLINE"
+	}
+	if a.user != "" {
+		return "@" + clean(a.user)
+	}
+	return "PUBLIC"
+}
+func (a *App) json(v any) error { return json.NewEncoder(a.Out).Encode(v) }
+func (a *App) listRows() {
+	for i, r := range a.rows {
+		color := map[string]string{"repo": console.Sky, "dir": console.Azure, "file": console.Soft, "pr": console.Iris, "issue": console.Mint, "notice": console.Amber, "run": console.Mint, "cs": console.Iris, "commit": console.Amber, "branch": console.Iris, "user": console.Sky, "release": console.Mint}[r.Kind]
+		if color == "" {
+			color = console.Sky
+		}
+		name := short(clean(r.Name), max(15, a.width-18))
+		a.print("  %s  %s %s", a.Paint(console.Steel, fmt.Sprintf("%02d", i+1)), a.Paint(color, fmt.Sprintf("%-7s", r.Kind)), a.Strong(color, name))
+		if left := a.width - 18 - len([]rune(name)); left > 5 && r.Info != "" {
+			a.print("  %s", a.Paint(console.Steel, short(clean(r.Info), left)))
+		}
+		a.print("\n")
+	}
+}
+func (a *App) show(title string, rows []row) error {
+	a.rows = rows
+	if a.jsonOut {
+		if rows == nil {
+			rows = []row{}
+		}
+		return a.json(rows)
+	}
+	a.print("\n  %s  %s\n", a.Strong(console.Mint, "◆"), a.Strong(console.Iris, clean(title)))
+	if len(rows) == 0 {
+		a.print("  No entries.\n")
+	}
+	a.listRows()
+	if len(rows) == 30 {
+		a.print("  next · page %d\n", a.page)
+	}
+	return nil
+}
+func (a *App) path() string {
+	if a.here.Repo == "" {
+		return "~"
+	}
+	return "~/" + a.here.Repo + "/" + a.here.Dir + " [" + a.here.Ref + "]"
+}
+func (a *App) prefix() string {
+	p := clean(a.path())
+	if a.demo {
+		p = "demo " + p
+	}
+	if len(a.changes) > 0 {
+		p += " *"
+	}
+	return "x_git " + short(p, 55)
+}
+
+const help = `
+  X_GIT  α_2     GitHub in your terminal
+
+  home  profile [USER]  login  account [NUMBER|LOGIN]  logout  auth
+  month [YYYY-MM]  week [ENDING-YYYY-MM-DD]  day YYYY-MM-DD  year
+  prev / next move by one month or seven days. Dates follow GitHub.
+  repo [all|private|public|owned|org ORG|open OWNER/REPO]
+  repo new NAME [public]  repo fork OWNER/REPO  clone [OWNER/REPO] DEST
+  stars  pin N  unpin N  star N  unstar N  refresh  next  prev
+  open N  cd PATH  ..  pwd  ls  tree  find TEXT  branch [REF]
+  cat FILE  raw FILE  head FILE  tail FILE  download FILE DEST
+  log [FILE]  history FILE  diff [BASE...HEAD]  blame FILE
+  search [repo|code|issue|pr|user|commit] QUERY  / QUERY  grep TEXT
+  inbox [all|done]  mentions  assigned  review  read N  done N  mute N
+  issue [ID|new TITLE]  pr [ID|diff ID|checks ID|new BASE TITLE]
+  reply N TEXT  close N  reopen N  assign N @USER  label N LABEL
+  approve N SHA  changes N SHA TEXT  comment N SHA FILE LINE TEXT  merge N SHA
+  actions [logs N DEST.zip|watch N|rerun N]  release [latest|assets N|new TAG TITLE]
+  cs [list|status N|new|start N|stop N|delete N]
+  vim FILE  touch FILE  mkdir DIR  rm FILE  mv SRC DEST  upload LOCAL PATH
+  status  add FILE|.  discard FILE  commit -m MESSAGE  push [NEW-BRANCH]
+
+  Remote changes require --apply. Use quotes for spaces.
+  N is a list number. ID is a GitHub number. Tab completes, q quits.
+  Drafts are in memory. quit! discards all drafts. No clone required.
+`
+
+var commands = strings.Fields("home profile month week day year heatmap radar login account logout auth repo clone stars pin unpin star unstar refresh next prev open cd pwd ls tree find branch cat raw head tail download log history diff blame search grep inbox unread mentions assigned review read done mute issue pr reply close reopen assign label approve changes comment merge actions release cs vim touch mkdir rm mv upload status add discard commit push help exit")
+
+func (a *App) hints(words []string) []console.Hint {
+	var h []console.Hint
+	if len(words) == 0 {
+		for _, c := range commands {
+			h = append(h, console.Hint{Text: c})
+		}
+		return h
+	}
+	for _, v := range map[string][]string{"repo": {"open", "private", "public", "org", "owned", "all"}, "search": {"repo", "code", "pr", "user", "issue", "commit"}, "cs": {"list", "status", "start", "stop", "new", "delete"}, "pr": {"new", "diff", "checks"}, "actions": {"logs", "watch", "rerun"}}[words[0]] {
+		h = append(h, console.Hint{Text: v})
+	}
+	if words[0] == "account" {
+		for _, s := range a.cfg.Accounts {
+			h = append(h, console.Hint{Text: s})
+		}
+		return h
+	}
+	for i, r := range a.rows {
+		h = append(h, console.Hint{Text: strconv.Itoa(i + 1), Description: clean(r.Name)})
+		if (r.Kind == "file" || r.Kind == "dir" || r.Kind == "repo" || r.Kind == "branch") && clean(r.Name) == r.Name && !strings.ContainsAny(r.Name, " \"'") {
+			h = append(h, console.Hint{Text: r.Name, Description: r.Kind})
+		}
+	}
+	return h
+}
+func Command(s console.Streams) *cobra.Command {
+	a := &App{Streams: s, width: 96, page: 1}
+	var plain bool
+	cmd := &cobra.Command{Use: "x_git [command]", Long: help, Version: version, SilenceUsage: true, SilenceErrors: true, RunE: func(cmd *cobra.Command, args []string) error {
+		a.ctx = cmd.Context()
+		if w, _, e := term.GetSize(int(os.Stdout.Fd())); e == nil && w > 0 {
+			a.width = max(w, 28)
+		}
+		if plain || a.jsonOut {
+			a.Color = false
+		}
+		if a.demo {
+			a.client = hub.Demo()
+			a.user = "demo"
+		} else {
+			d, e := os.UserConfigDir()
+			if e != nil {
+				return e
+			}
+			a.cfgFile = filepath.Join(d, "x_git", "accounts.json")
+			a.loadView()
+			if b, e := os.ReadFile(a.cfgFile); e == nil {
+				if json.Unmarshal(b, &a.cfg) != nil {
+					return errors.New("invalid x_git account file")
+				}
+			} else if !os.IsNotExist(e) {
+				return e
+			}
+			if e := a.connect(); e != nil {
+				return e
+			}
+		}
+		if a.cfg.Pins == nil {
+			a.cfg.Pins = map[string][]string{}
+		}
+		if len(args) > 0 {
+			return a.run(args)
+		}
+		if a.jsonOut {
+			return a.run([]string{"profile"})
+		}
+		a.loop = true
+		if a.TTY {
+			if e := a.home(""); e != nil {
+				return e
+			}
+		}
+		a.CanExit = func() bool { return len(a.changes) == 0 }
+		return a.Loop(a.prefix, a.hints, a.run)
+	}}
+	cmd.Flags().BoolVar(&a.demo, "demo", false, "offline sample account")
+	cmd.Flags().BoolVar(&plain, "no-color", false, "plain colors")
+	cmd.Flags().BoolVar(&a.jsonOut, "json", false, "JSON profile and lists")
+	cmd.Flags().SetInterspersed(false)
+	cmd.SetOut(s.Out)
+	cmd.SetErr(s.Err)
+	return cmd
+}
+func (a *App) pick(s string) (row, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 || n > len(a.rows) {
+		return row{}, errors.New("choose a number from the current list")
+	}
+	return a.rows[n-1], nil
+}
+func (a *App) run(args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	c := strings.ToLower(args[0])
+	p := arg(args, 1)
+	if c == "month" || c == "week" || c == "year" || c == "day" {
+		if len(args) > 2 {
+			return errors.New("use month [YYYY-MM], week [YYYY-MM-DD], day YYYY-MM-DD or year")
+		}
+		return a.contributions(c, p, 0)
+	}
+	if c == "q" || c == "quit" || c == "exit" {
+		return errors.New("unsaved draft · use status, or quit! to discard and exit")
+	}
+	if c == "clone" {
+		return a.clone(args)
+	}
+	if c == "repo" && (p == "new" || p == "fork") {
+		return a.write(args)
+	}
+	if c == "?" || c == "help" {
+		a.print("%s", help)
+		return nil
+	}
+	if _, e := strconv.Atoi(c); e == nil {
+		return a.run([]string{"open", c})
+	}
+	if c == "next" || c == "prev" || c == "refresh" {
+		if len(a.last) == 0 {
+			return a.home("")
+		}
+		if a.last[0] == "chart" || a.last[0] == "profile" && c != "refresh" {
+			move := map[string]int{"prev": -1, "next": 1}[c]
+			if c == "refresh" {
+				a.client.Clear()
+			}
+			return a.contributions(a.defaultView(), arg(a.last, 2), move)
+		}
+		if c == "refresh" {
+			a.client.Clear()
+			if a.last[0] == "ls" && a.here.Repo != "" && len(a.changes) == 0 {
+				return a.enter(a.here.Repo, a.here.Ref, a.here.Dir)
+			}
+		} else if c == "next" {
+			a.page++
+		} else {
+			a.page = max(1, a.page-1)
+		}
+		return a.dispatch(a.last)
+	}
+	if c == "pwd" {
+		a.print("%s\n", a.path())
+		return nil
+	}
+	if c == ".." || c == "/" && p == "" {
+		return a.run([]string{"cd", c})
+	}
+	if c == "login" || c == "account" || c == "logout" || c == "auth" {
+		return a.accounts(c, p)
+	}
+	if c == "home" || c == "profile" || c == "radar" || c == "heatmap" {
+		if c == "home" && a.here.Repo != "" {
+			return a.cd("/")
+		}
+		if a.jsonOut {
+			prof, e := a.client.Profile(a.ctx, strings.TrimPrefix(p, "@"))
+			if e != nil {
+				return e
+			}
+			return a.json(prof)
+		}
+		return a.home(p)
+	}
+	if c == "open" {
+		return a.open(p)
+	}
+	if c == "cd" {
+		return a.cd(tail(args, 1))
+	}
+	if c == "branch" && p != "" {
+		return a.enter(a.here.Repo, p, "")
+	}
+	if c == "repo" && (p == "open" || strings.Contains(p, "/")) {
+		if p == "open" {
+			p = arg(args, 2)
+		}
+		return a.enter(p, "", "")
+	}
+	if c == "pin" || c == "unpin" {
+		return a.pin(c, p)
+	}
+	if c == "cat" || c == "head" || c == "tail" || c == "raw" || c == "download" || c == "blame" {
+		return a.file(c, p, arg(args, 2))
+	}
+	if strings.Contains(" vim touch mkdir upload mv rm status add discard commit push ", " "+c+" ") || c == "diff" && p == "" {
+		return a.edit(args)
+	}
+	if isWrite(c, p) {
+		return a.write(args)
+	}
+	a.page = 1
+	return a.dispatch(args)
+}
+func (a *App) dispatch(args []string) error {
+	c, p := strings.ToLower(args[0]), arg(args, 1)
+	switch c {
+	case "profile":
+		return a.home(p)
+	case "ls", "tree", "find":
+		return a.directory(c, p)
+	case "repo", "stars", "search", "/", "grep", "inbox", "unread", "mentions", "assigned", "review", "issue", "pr", "actions", "release", "cs", "branch", "log", "history", "diff":
+		return a.browse(c, args)
+	}
+	return fmt.Errorf("unknown command %q · type ?", clean(c))
+}
