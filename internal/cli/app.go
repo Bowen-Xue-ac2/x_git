@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const version = "α_5"
+const version = "α_5.1"
 
 type config struct {
 	Active   string

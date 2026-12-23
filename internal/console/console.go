@@ -21,6 +21,8 @@ type Streams struct {
 	ReadSecret            func() (string, error)
 }
 
+var newPromptWriter = prompt.NewStdoutWriter
+
 func Standard() Streams {
 	tty := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 	return Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, TTY: tty,
@@ -140,6 +142,7 @@ func (s Streams) Loop(prefix func() string, hints func([]string) []Hint, run fun
 		return prompt.FilterHasPrefix(items, word, true)
 	}
 	opts := []prompt.Option{
+		prompt.OptionWriter(newPromptWriter()),
 		prompt.OptionLivePrefix(func() (string, bool) { return prefix() + " > ", true }),
 		prompt.OptionMaxSuggestion(7),
 		prompt.OptionAddKeyBind(prompt.KeyBind{Key: prompt.Tab, Fn: showOnTab}, prompt.KeyBind{Key: prompt.ControlI, Fn: showOnTab}),
