@@ -74,14 +74,22 @@ var manual = []helpSection{
 		{"clone ./my-copy", "Clone this repo into a new folder"},
 		{"clone cli/cli ./cli-copy", "Clone a named repo using local Git"},
 	}},
-	{"stars", "Stars and local pins", "Run repo first. Replace 01 with the row you want.", []helpExample{
+	{"stars", "GitHub stars", "Run repo first. Replace 01 with the row you want.", []helpExample{
 		{"stars", "List your GitHub stars"},
 		{"star 01", "Preview starring a repository"},
 		{"unstar 01", "Preview removing a star"},
-		{"pin 01", "Save a local favorite immediately"},
-		{"unpin 01", "Remove a local favorite"},
-		{"pin cli/cli", "Pin by full name"},
-		{"unpin cli/cli", "Unpin by full name"},
+	}},
+	{"pin unpin sync", "GitHub profile pins", "Use a repo row or OWNER/REPO. Saving requires ego-browser signed in to GitHub.", []helpExample{
+		{"sync", "Pull live pins and preview pending changes"},
+		{"pin 01", "Stage a profile pin from a repo list"},
+		{"unpin 01", "Stage removal from your profile"},
+		{"pin cli/cli --apply", "Pin and verify immediately if eligible"},
+		{"unpin cli/cli --apply", "Remove and verify one profile pin"},
+		{"sync --apply", "Save the plan and verify on GitHub"},
+		{"sync --check", "Check the browser without saving"},
+		{"sync --discard", "Drop the plan and reload live pins"},
+		{"pin 01 --local", "Save only a local favorite"},
+		{"unpin 01 --local", "Remove only a local favorite"},
 	}},
 	{"open", "Lists and navigation", "Numbers refer to the current list. A new list can change row numbers.", []helpExample{
 		{"01", "Open the first result"},

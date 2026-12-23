@@ -132,7 +132,7 @@ func (a *App) accounts(c, p string) error {
 	}
 	return a.home("")
 }
-func (a *App) pin(c, p string) error {
+func (a *App) pinTarget(p string) (string, error) {
 	repo := a.here.Repo
 	if p != "" {
 		if r, e := a.pick(p); e == nil && r.Kind == "repo" {
@@ -142,7 +142,13 @@ func (a *App) pin(c, p string) error {
 		}
 	}
 	if !validRepo(repo) {
-		return errors.New("choose a repository")
+		return "", errors.New("choose a repository by row or OWNER/REPO")
+	}
+	return repo, nil
+}
+func (a *App) localFavorite(c, repo string) error {
+	if c == "unpin" && !slices.ContainsFunc(a.cfg.Pins[a.user], func(name string) bool { return strings.EqualFold(name, repo) }) {
+		return errors.New("no local favorite for this repository")
 	}
 	pins := slices.DeleteFunc(a.cfg.Pins[a.user], func(s string) bool { return strings.EqualFold(s, repo) })
 	if c == "pin" {
@@ -152,6 +158,6 @@ func (a *App) pin(c, p string) error {
 	if err := a.save(); err != nil {
 		return err
 	}
-	a.print("  %s · %s\n", c, repo)
+	a.print("  %s · %s · local favorites only\n", c, repo)
 	return nil
 }

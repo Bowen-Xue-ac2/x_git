@@ -1,4 +1,4 @@
-# X_git · α_3
+# X_git · α_4
 
 [X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 05 / GitHub · Launch with `x_work git` or `x_git`.
 
@@ -37,8 +37,25 @@ The last Codespaces command only previews the connection. Remote actions require
 - `repo` lists accessible repositories. `repo open OWNER/REPO` reads a branch snapshot. `ls`, `cd 1`, `cd ..`, `pwd`, `find NAME`, `cat 2`, `history FILE`, `blame FILE` and `branch REF` work without cloning. `refresh` on the directory view resolves the branch again unless a draft is active.
 - `search repo TEXT`, `search user LOGIN`, `grep TEXT`, `inbox`, `issue`, `pr`, `actions`, `release` and `cs` display numbered results. Use `open N` or a bare number. Inside a repository, `issue 42` and `pr 42` refer to GitHub numbers. Use `next` and `prev` on paginated lists.
 - `read N` marks a notification as read only with `--apply`. `open N` previews. `reply N TEXT`, `label N TEXT`, `approve N HEAD_SHA`, `merge N HEAD_SHA` and other remote writes also require a final `--apply`. Creating a release creates a GitHub draft. Codespaces and workflow runs can incur charges.
-- `pin N` and `unpin N` manage additional local favorites. They leave GitHub profile pins intact.
+- `sync` reads GitHub profile pins and previews pending edits. Use `pin N --local` and `unpin N --local` for device-only favorites.
 - Use `--no-color` or `--json` before a command. JSON is intended for profile and list output. Interactive color follows X_work, including when NO_COLOR=1.
+
+## GitHub profile pins
+
+In α_4, `pin` and `unpin` target the signed-in GitHub profile. Earlier local favorites stay on this device. The home screen lists GitHub pins first, then local favorites that are absent from the profile. A repository can still appear under local favorites after you unpin it on GitHub.
+
+| At the prompt | Effect |
+| --- | --- |
+| `sync` | Fetch fresh profile pins and show pending additions and removals. The resulting list supplies the new row numbers. |
+| `sync --check` | Check the GitHub browser account and pin picker without saving. |
+| `pin 01` / `unpin 01` | Queue a change by repository row. Successive edits keep the original row numbers until you refresh the list. |
+| `sync --apply` | Save the queued selection, then verify repository identities and order against GitHub. |
+| `unpin 01 --apply` | Apply one change immediately when no edits are already pending. The same works for `pin`. |
+| `sync --discard` | Clear the local plan and reload GitHub. |
+
+Use a full repository name instead of a number in separate shell invocations. Pending edits persist in a per-account plan on the current device. Run `sync` on your other device after saving. If another device has changed your profile, inspect the current list and use `sync --discard` before restaging. These commands manage profile pins only. They never push or pull a Git working tree.
+
+Reading uses the GitHub API. Saving uses the [GitHub pin picker](https://docs.github.com/en/account-and-profile/how-tos/profile-customization/pinning-items-to-your-profile) in an existing ego-browser session signed in to the same account. Install `ego-browser` on PATH for browser checks and writes. Only eligible public repositories are available. GitHub allows six pins. For a profile containing a gist, use GitHub's picker directly. If the UI changes or a save cannot be confirmed, check GitHub before retrying.
 
 ## Conversations and checks
 
@@ -77,6 +94,6 @@ Use `login` for a hidden token prompt and OS keyring storage. Switch with `accou
 From an X_WORK checkout, run `git submodule update --init -- x_git` at the hub root and then `Set-Location x_git`. For a standalone checkout, clone [x_git](https://github.com/Bowen-Xue-ac2/x_git) directly. Both use the same source and build commands.
 
 Go 1.26 or newer. Run `go test ./...`, `go vet ./...`, then `go build -trimpath -o x_git.exe .`.
-The console package adapts X_notion's line editor and X_mail palette. The demo transport handles requests locally. Tests use no credentials.
+The console package adapts X_notion's line editor and X_mail palette. The demo transport handles requests locally. Tests use no credentials. Run `node --test internal/cli/pin_browser.test.mjs` to exercise the pin picker with a simulated browser.
 
 Before publishing a signed change, check that the committer email belongs to your GitHub account and is on the uploaded GPG key. Local GnuPG verification alone does not establish the GitHub account mapping.

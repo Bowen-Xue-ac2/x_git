@@ -37,11 +37,16 @@ func (a *App) home(user string) error {
 	} else {
 		a.print("\n  Public mode · login for your contribution calendar, radar and inbox.\n  Try  repo open octocat/Hello-World  or  profile octocat\n")
 	}
+	remoteCount := len(a.rows)
+	if remoteCount > 0 {
+		a.print("\n  %s\n", a.Paint(console.Amber, "★  GITHUB PINNED"))
+		a.listRows()
+	}
 	if user == "" || strings.EqualFold(strings.TrimPrefix(user, "@"), a.user) {
 		for _, name := range a.cfg.Pins[a.user] {
 			found := false
 			for _, r := range a.rows {
-				if r.Name == name {
+				if strings.EqualFold(r.Name, name) {
 					found = true
 				}
 			}
@@ -50,9 +55,9 @@ func (a *App) home(user string) error {
 			}
 		}
 	}
-	if len(a.rows) > 0 {
-		a.print("\n  %s\n", a.Paint(console.Amber, "★  PINNED"))
-		a.listRows()
+	if len(a.rows) > remoteCount {
+		a.print("\n  %s\n", a.Paint(console.Iris, "☆  LOCAL FAVORITES"))
+		a.listRowsFrom(remoteCount)
 	}
 	a.print("\n  %s   %s   %s   %s   %s", a.Paint(console.Sky, "repo"), a.Paint(console.Amber, "stars"), a.Paint(console.Mint, "search"), a.Paint(console.Coral, "inbox"), a.Paint(console.Iris, "cs"))
 	if a.width < 77 {

@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const version = "α_3"
+const version = "α_4"
 
 type config struct {
 	Active   string
@@ -43,6 +43,8 @@ type App struct {
 	page                int
 	changes             map[string]*change
 	pending             string
+	demoPins            *pinPlan
+	pinBrowser          func(pinPlan, bool) error
 }
 
 func clean(s string) string { return strings.Join(strings.Fields(console.Safe(s)), " ") }
@@ -77,7 +79,11 @@ func (a *App) mode() string {
 }
 func (a *App) json(v any) error { return json.NewEncoder(a.Out).Encode(v) }
 func (a *App) listRows() {
-	for i, r := range a.rows {
+	a.listRowsFrom(0)
+}
+func (a *App) listRowsFrom(start int) {
+	for i := start; i < len(a.rows); i++ {
+		r := a.rows[i]
 		color := map[string]string{"repo": console.Sky, "dir": console.Azure, "file": console.Soft, "pr": console.Iris, "issue": console.Mint, "notice": console.Amber, "run": console.Mint, "cs": console.Iris, "commit": console.Amber, "branch": console.Iris, "user": console.Sky, "release": console.Mint}[r.Kind]
 		if color == "" {
 			color = console.Sky
@@ -127,7 +133,7 @@ func (a *App) prefix() string {
 
 var commands = strings.Fields("home profile month week day year heatmap radar login account logout auth repo clone stars pin unpin star unstar refresh next prev open cd pwd ls tree find branch cat raw head tail download log history diff blame search grep inbox unread mentions assigned review read done mute issue pr reply close reopen assign label approve changes comment merge actions release cs vim touch mkdir rm mv upload status add discard commit push help exit")
 
-func init() { commands = append(commands, "md", "draft", "ready", "unlabel", "ci") }
+func init() { commands = append(commands, "md", "draft", "ready", "unlabel", "ci", "sync") }
 func (a *App) hints(words []string) []console.Hint {
 	var h []console.Hint
 	if len(words) == 1 && (words[0] == "help" || words[0] == "?") {
@@ -143,6 +149,9 @@ func (a *App) hints(words []string) []console.Hint {
 		h = append(h, console.Hint{Text: v})
 	}
 	if len(words) == 1 {
+		if words[0] == "sync" {
+			return []console.Hint{{Text: "--apply", Description: "Save profile pins"}, {Text: "--check", Description: "Check the browser without saving"}, {Text: "--discard", Description: "Drop staged pin changes"}}
+		}
 		if v := map[string]string{"cs": "ssh", "ci": "rerun", "review": "request"}[words[0]]; v != "" {
 			h = append(h, console.Hint{Text: v})
 		}
@@ -343,8 +352,8 @@ func (a *App) run(args []string) error {
 		}
 		return a.enter(p, "", "")
 	}
-	if c == "pin" || c == "unpin" {
-		return a.pin(c, p)
+	if c == "pin" || c == "unpin" || c == "sync" {
+		return a.pins(c, args[1:])
 	}
 	if c == "cat" || c == "head" || c == "tail" || c == "raw" || c == "download" || c == "blame" {
 		return a.file(c, p, arg(args, 2))
@@ -364,6 +373,8 @@ func (a *App) run(args []string) error {
 func (a *App) dispatch(args []string) error {
 	c, p := strings.ToLower(args[0]), arg(args, 1)
 	switch c {
+	case "sync":
+		return a.pins("sync", nil)
 	case "profile":
 		return a.home(p)
 	case "ls", "tree", "find":
