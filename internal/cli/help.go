@@ -16,6 +16,22 @@ type helpSection struct {
 // A command may have different meanings in different lists, e.g. read 01.
 // Keep the context alongside the example for both full and focused help.
 var manual = []helpSection{
+	{"local", "Local Git and GitHub", "Use trusted checkouts. N always refers to the local index. Plain sync manages profile pins.", []helpExample{
+		{"local scan D:\\code", "Register Git roots through two levels"},
+		{"local", "Show registered paths and remotes"},
+		{"local 01", "Select checkout 01 in the prompt"},
+		{"local octocat/hello", "Select a unique clone by GitHub name"},
+		{"local here", "Find the open GitHub repo on disk"},
+		{"local status", "Branch, cached ahead/behind and changes"},
+		{"local status 01", "Check a path without switching"},
+		{"local gh", "Open the mapped GitHub default branch"},
+		{"local gh 01 upstream", "Open a specific GitHub remote"},
+		{"local sync", "Preview using the last fetched refs"},
+		{"local sync 01 --apply", "Fetch and fast-forward or push one branch"},
+		{"local publish notes", "Preview a new private GitHub repo"},
+		{"local publish 01 notes --apply", "Create private, add origin and push"},
+		{"local bundle 01 ./notes.bundle", "Export committed history for offline Git"},
+	}},
 	{"start", "PowerShell or CMD", "Run these in your terminal. Put global flags before the command.", []helpExample{
 		{"x_git", "Start the interactive prompt"},
 		{"x_git --help", "Show all examples (-h)"},

@@ -58,10 +58,10 @@ func (a *App) enter(repo, ref, dir string) error {
 	return a.move(location{repo, ref, dir, h.SHA, h.Commit.Tree.SHA})
 }
 func (a *App) move(to location) error {
-	old := a.here
-	a.here = to
+	old, local := a.here, a.localPath
+	a.here, a.localPath = to, ""
 	if e := a.directory("ls", ""); e != nil {
-		a.here = old
+		a.here, a.localPath = old, local
 		return e
 	}
 	if old != to {
@@ -82,10 +82,13 @@ func (a *App) cd(s string) error {
 		}
 		a.prev = a.here
 		a.here = location{}
+		a.localPath = ""
 		return a.home("")
 	}
 	if r, e := a.pick(s); e == nil {
 		switch r.Kind {
+		case "local":
+			return a.local([]string{r.Path})
 		case "repo":
 			return a.enter(r.Name, "", "")
 		case "dir":
@@ -123,7 +126,7 @@ func (a *App) open(s string) error {
 		return e
 	}
 	switch r.Kind {
-	case "repo", "dir":
+	case "repo", "dir", "local":
 		return a.cd(s)
 	case "file":
 		switch strings.ToLower(path.Ext(r.Path)) {

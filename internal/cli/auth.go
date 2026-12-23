@@ -125,6 +125,7 @@ func (a *App) accounts(c, p string) error {
 	}
 	a.rows = nil
 	a.here = location{}
+	a.localPath = ""
 	a.prev = location{}
 	a.last = nil
 	if err := a.connect(); err != nil {

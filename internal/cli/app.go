@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const version = "α_4"
+const version = "α_5"
 
 type config struct {
 	Active   string
@@ -38,6 +38,7 @@ type App struct {
 	width               int
 	loop, demo, jsonOut bool
 	here, prev          location
+	localPath           string
 	rows                []row
 	last                []string
 	page                int
@@ -115,6 +116,9 @@ func (a *App) show(title string, rows []row) error {
 	return nil
 }
 func (a *App) path() string {
+	if a.localPath != "" {
+		return "local " + a.localPath
+	}
 	if a.here.Repo == "" {
 		return "~"
 	}
@@ -133,7 +137,7 @@ func (a *App) prefix() string {
 
 var commands = strings.Fields("home profile month week day year heatmap radar login account logout auth repo clone stars pin unpin star unstar refresh next prev open cd pwd ls tree find branch cat raw head tail download log history diff blame search grep inbox unread mentions assigned review read done mute issue pr reply close reopen assign label approve changes comment merge actions release cs vim touch mkdir rm mv upload status add discard commit push help exit")
 
-func init() { commands = append(commands, "md", "draft", "ready", "unlabel", "ci", "sync") }
+func init() { commands = append(commands, "md", "draft", "ready", "unlabel", "ci", "sync", "local") }
 func (a *App) hints(words []string) []console.Hint {
 	var h []console.Hint
 	if len(words) == 1 && (words[0] == "help" || words[0] == "?") {
@@ -142,6 +146,21 @@ func (a *App) hints(words []string) []console.Hint {
 	if len(words) == 0 {
 		for _, c := range commands {
 			h = append(h, console.Hint{Text: c})
+		}
+		return h
+	}
+	if words[0] == "local" {
+		if len(words) == 1 {
+			for _, s := range strings.Fields("scan here status gh sync publish bundle") {
+				h = append(h, console.Hint{Text: s})
+			}
+		} else if words[1] == "sync" || words[1] == "publish" {
+			h = append(h, console.Hint{Text: "--apply", Description: "Write to the selected repository"})
+		}
+		for i, r := range a.rows {
+			if r.Kind == "local" {
+				h = append(h, console.Hint{Text: strconv.Itoa(i + 1), Description: clean(r.Name)})
+			}
 		}
 		return h
 	}
@@ -205,7 +224,9 @@ func Command(s console.Streams) *cobra.Command {
 			} else if !os.IsNotExist(e) {
 				return e
 			}
-			if e := a.connect(); e != nil {
+			if arg(args, 0) == "local" && arg(args, 1) != "gh" && arg(args, 1) != "publish" {
+				a.client = hub.New("")
+			} else if e := a.connect(); e != nil {
 				return e
 			}
 		}
@@ -257,6 +278,12 @@ func (a *App) run(args []string) error {
 	}
 	c := strings.ToLower(args[0])
 	p := arg(args, 1)
+	if c == "local" {
+		return a.local(args[1:])
+	}
+	if c == "status" && a.localPath != "" {
+		return a.local([]string{"status"})
+	}
 	if c == "month" || c == "week" || c == "year" || c == "day" {
 		if len(args) > 2 {
 			return errors.New("use month [YYYY-MM], week [YYYY-MM-DD], day YYYY-MM-DD or year")
@@ -309,7 +336,7 @@ func (a *App) run(args []string) error {
 		return a.accounts(c, p)
 	}
 	if c == "home" || c == "profile" || c == "radar" || c == "heatmap" {
-		if c == "home" && a.here.Repo != "" {
+		if c == "home" && (a.here.Repo != "" || a.localPath != "") {
 			return a.cd("/")
 		}
 		if a.jsonOut {
@@ -373,6 +400,8 @@ func (a *App) run(args []string) error {
 func (a *App) dispatch(args []string) error {
 	c, p := strings.ToLower(args[0]), arg(args, 1)
 	switch c {
+	case "local":
+		return a.local(args[1:])
 	case "sync":
 		return a.pins("sync", nil)
 	case "profile":

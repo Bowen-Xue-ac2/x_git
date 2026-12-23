@@ -260,6 +260,10 @@ func (a *App) browse(c string, args []string) error {
 		}
 	}
 	var rows []row
+	var mapped []checkout
+	if kind == "repo" {
+		mapped, _ = a.checkouts()
+	}
 	for _, x := range list {
 		r := row{Kind: kind, Name: x.Name, Repo: repo, ID: idOf(x.ID), Number: x.Number}
 		if validRepo(x.Repository.FullName) {
@@ -274,6 +278,12 @@ func (a *App) browse(c string, args []string) error {
 			r.Info = x.Language + "  " + x.Description
 			if x.Private {
 				r.Info = "private · " + r.Info
+			}
+			for _, c := range mapped {
+				if c.matches(r.Name) {
+					r.Info = "local · " + r.Info
+					break
+				}
 			}
 		case "user":
 			r.Name = x.Login

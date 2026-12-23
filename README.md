@@ -1,4 +1,4 @@
-# X_git · α_4
+# X_git · α_5
 
 [X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 05 / GitHub · Launch with `x_work git` or `x_git`.
 
@@ -40,9 +40,29 @@ The last Codespaces command only previews the connection. Remote actions require
 - `sync` reads GitHub profile pins and previews pending edits. Use `pin N --local` and `unpin N --local` for device-only favorites.
 - Use `--no-color` or `--json` before a command. JSON is intended for profile and list output. Interactive color follows X_work, including when NO_COLOR=1.
 
+## Local Git and GitHub
+
+Run `x_git --help local` for examples. With Git on PATH, use these lines inside the prompt.
+
+```text
+local scan D:\code
+local
+local 01
+local status
+local sync
+local gh
+local here
+```
+
+- Scan trusted directories only. The scan checks the root and two levels below it, skipping links, dot directories and common build folders. Repeat on a deeper directory or a new clone as needed. Existing numbers stay assigned even when a disk goes offline. Paths, remote names and GitHub slugs live in the device's user config under `x_git/local-repos.json`. The scan makes no GitHub requests.
+- `repo` marks indexed GitHub repositories with `local`. Use `local OWNER/REPO` or `local here` to select a unique checkout. For multiple clones, choose its number from `local`. This selects an x_git context without changing the parent shell's directory. `local gh 01 upstream` browses a specific remote's default branch. Without a remote name, the first GitHub remote wins, preferring origin.
+- `local sync 01` previews the current branch against cached tracking refs. `local sync 01 --apply` fetches that upstream, checks again, then fast-forwards the checkout or pushes committed changes to the tracked branch. It stops for dirty trees, detached heads, missing upstreams, divergence or different fetch and push destinations. It never creates a commit or force pushes. Git uses its own configured credentials. Plain `sync` still operates on profile pins.
+- For a checkout without remotes, `local publish 01 notes` previews a private repository under the signed-in GitHub account. Review your committed history before running `local publish 01 notes --apply`. This creates the repository, adds HTTPS origin and pushes the current branch with tracking. If the push fails, inspect origin and the new repository before retrying with Git.
+- To move without GitHub, use `local bundle 01 ./notes.bundle`. Copy the new file to the other machine and run `git clone ./notes.bundle notes` there. It includes local branches, tags and HEAD. Uncommitted files, submodule contents, LFS payloads and Git settings need separate transfer. Keep the bundle private.
+
 ## GitHub profile pins
 
-In α_4, `pin` and `unpin` target the signed-in GitHub profile. Earlier local favorites stay on this device. The home screen lists GitHub pins first, then local favorites that are absent from the profile. A repository can still appear under local favorites after you unpin it on GitHub.
+Since α_4, `pin` and `unpin` target the signed-in GitHub profile. Earlier local favorites stay on this device. The home screen lists GitHub pins first, then local favorites that are absent from the profile. A repository can still appear under local favorites after you unpin it on GitHub.
 
 | At the prompt | Effect |
 | --- | --- |
