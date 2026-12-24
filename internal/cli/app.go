@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const version = "α_6"
+const version = "X_WORK β"
 
 type config struct {
 	Active   string
@@ -248,7 +248,8 @@ func Command(s console.Streams) *cobra.Command {
 		}
 		a.loop = true
 		if a.TTY {
-			if e := a.home(""); e != nil {
+			a.mountTodo()
+			if e := a.startup(); e != nil {
 				return e
 			}
 		}
@@ -285,6 +286,14 @@ func (a *App) run(args []string) error {
 	}
 	c := strings.ToLower(args[0])
 	p := arg(args, 1)
+	if c == "todo" {
+		return a.todoCommand(args[1:])
+	}
+	if a.Panel != nil && (c == "login" || ((c == "cs" || c == "codespace") && p == "ssh")) {
+		oldOut, oldErr := a.Out, a.Err
+		a.Out, a.Err = os.Stdout, os.Stderr
+		defer func() { a.Out, a.Err = oldOut, oldErr }()
+	}
 	if c == "act" || c == "activity" || c == "filter" {
 		return a.recent(c, args[1:])
 	}
@@ -368,7 +377,7 @@ func (a *App) run(args []string) error {
 		if r, err := a.pick(p); err == nil {
 			switch r.Kind {
 			case "event":
-				return a.openEvent(r, true)
+				return a.openEvent(r, p, true)
 			case "issue", "pr":
 				return a.thread(r)
 			case "file":

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -18,16 +19,25 @@ type cached struct {
 	data []byte
 }
 type Client struct {
-	Token string
-	HTTP  *http.Client
-	cache map[string]cached
-	Demo  bool
+	Token      string
+	HTTP       *http.Client
+	mu         sync.Mutex
+	cache      map[string]cached
+	generation uint64
+	viewer     string
+	Demo       bool
 }
 
 func New(token string) *Client {
 	return &Client{Token: token, HTTP: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
-func (c *Client) Clear() { c.cache = map[string]cached{} }
+func (c *Client) Clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cache = nil
+	c.viewer = ""
+	c.generation++
+}
 func (c *Client) Get(ctx context.Context, path string, out any) error {
 	return c.Do(ctx, "GET", path, nil, out)
 }
@@ -64,13 +74,13 @@ func (c *Client) request(ctx context.Context, method, path string, b []byte, out
 	key := path + string(b)
 	// A stale Codespace state could lead to stopping another session.
 	cacheable := read && !strings.HasPrefix(path, "/user/codespaces")
-	if c.cache == nil {
-		c.Clear()
-	}
 	if !read {
 		c.Clear()
 	}
+	c.mu.Lock()
 	data := c.cache[key]
+	generation := c.generation
+	c.mu.Unlock()
 	if !cacheable || time.Since(data.at) > time.Minute {
 		req, err := http.NewRequestWithContext(ctx, method, "https://api.github.com"+path, bytes.NewReader(b))
 		if err != nil {
@@ -115,11 +125,15 @@ func (c *Client) request(ctx context.Context, method, path string, b []byte, out
 			return errors.New("response incomplete or larger than 16 MiB")
 		}
 		data = cached{time.Now(), buf}
-		if cacheable && len(buf) < 1<<20 {
-			if len(c.cache) >= 80 {
-				c.Clear()
+		if cacheable && (len(buf) < 1<<20 || strings.HasPrefix(path, "/users/") && strings.Contains(path, "/events?")) {
+			c.mu.Lock()
+			if generation == c.generation {
+				if c.cache == nil || len(c.cache) >= 80 {
+					c.cache = make(map[string]cached)
+				}
+				c.cache[key] = data
 			}
-			c.cache[key] = data
+			c.mu.Unlock()
 		}
 	}
 	if raw, ok := out.(*[]byte); ok {
@@ -200,6 +214,9 @@ func (c *Client) Profile(ctx context.Context, user string) (Profile, error) {
 		Data   struct{ Person Profile }
 		Errors []struct{ Type string }
 	}
+	c.mu.Lock()
+	generation := c.generation
+	c.mu.Unlock()
 	err := c.Do(ctx, "POST", "/graphql", map[string]any{"query": q, "variables": vars}, &reply)
 	if err != nil {
 		return p, err
@@ -210,6 +227,13 @@ func (c *Client) Profile(ctx context.Context, user string) (Profile, error) {
 	}
 	if len(reply.Errors) > 0 {
 		return p, errors.New("some profile fields were withheld by GitHub")
+	}
+	if user == "" {
+		c.mu.Lock()
+		if c.generation == generation {
+			c.viewer = p.Login
+		}
+		c.mu.Unlock()
 	}
 	return p, nil
 }

@@ -3,16 +3,54 @@ package cli
 import (
 	"fmt"
 	"github.com/Bowen-Xue-ac2/x_git/internal/console"
+	"github.com/Bowen-Xue-ac2/x_git/internal/hub"
 	"math"
 	"strings"
+	"time"
 )
 
+// A slow API response must not block keyboard input or replace a later command.
+func (a *App) startup() error {
+	if a.demo || a.client.Token == "" {
+		return a.home("")
+	}
+	a.last = []string{"profile", ""}
+	a.print("\n  %s  %s  %s\n", a.Strong(console.Mint, "◆  X_GIT"), a.Paint(console.Iris, version), a.mode())
+	a.printHint("Profile loading · home for calendar and pins · act · repo · inbox · ? help")
+	c, ctx := a.client, a.ctx
+	if a.Panel != nil {
+		path, owner := a.chartPath(), a.user
+		if v, ok := loadChart(path, owner, time.Now()); ok {
+			a.printHint("Cached contributions · " + v.Saved.Local().Format("15:04:05") + " · refreshing")
+			a.charts(v.Counts)
+		}
+		a.Panel.Load = func() func() {
+			p, err := c.Profile(ctx, "")
+			if err == nil {
+				saveChart(path, owner, p, time.Now())
+			}
+			return func() { _ = a.renderHome("", p, err) }
+		}
+	} else {
+		go func() { _, _ = c.Profile(ctx, "") }()
+	}
+	return nil
+}
+
 func (a *App) home(user string) error {
+	var p hub.Profile
+	var err error
+	if a.client.Token != "" || user != "" {
+		p, err = a.client.Profile(a.ctx, strings.TrimPrefix(user, "@"))
+	}
+	return a.renderHome(user, p, err)
+}
+
+func (a *App) renderHome(user string, p hub.Profile, err error) error {
 	a.rows = nil
 	a.last = []string{"profile", user}
 	a.print("\n  %s  %s     %s\n", a.Strong(console.Mint, "◆  X_GIT"), a.Paint(console.Iris, version), a.Paint(console.Steel, "GITHUB  /  "+a.mode()))
 	if a.client.Token != "" || user != "" {
-		p, err := a.client.Profile(a.ctx, strings.TrimPrefix(user, "@"))
 		if err != nil {
 			a.print("  %s\n", a.Paint(console.Coral, err.Error()))
 			if !a.loop && p.Login == "" {

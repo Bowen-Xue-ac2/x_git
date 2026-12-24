@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -13,7 +14,7 @@ func TestRecentDrillDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err, out)
 	}
-	for _, v := range []string{"Example", "Conversation", "1/2 events", "sort asc", "Add example"} {
+	for _, v := range []string{"Example", "read 1 · full conversation for demo/terminal#7", "Conversation", "1/2 events", "sort asc", "Add example"} {
 		if !strings.Contains(out, v) {
 			t.Fatalf("missing %s: %s", v, out)
 		}
@@ -21,9 +22,9 @@ func TestRecentDrillDown(t *testing.T) {
 }
 func TestActivityPages(t *testing.T) {
 	const event = `{"id":"%d","type":"%s","actor":{"login":"ME"},"repo":{"name":"team/app"},"org":{"login":"Team"},"created_at":"2026-12-%02dT12:00:00Z","payload":{"number":7,"action":"opened"}}`
-	calls := 0
+	var calls atomic.Int32
 	a, _ := testClient(t, func(r *http.Request) string {
-		calls++
+		calls.Add(1)
 		if r.Method != "GET" {
 			t.Fatal(r.Method)
 		}
@@ -79,11 +80,11 @@ func TestActivityPages(t *testing.T) {
 		t.Fatal("clearing one filter")
 	}
 	run("filter reset")
-	if len(a.rows) != 20 || calls != 3 {
-		t.Fatal("unexpected reload", calls)
+	if len(a.rows) != 20 || calls.Load() != 4 {
+		t.Fatal("unexpected reload", calls.Load())
 	}
 	run("refresh")
-	if calls != 6 {
+	if calls.Load() != 8 {
 		t.Fatal("refresh")
 	}
 }
@@ -95,5 +96,82 @@ func TestLocalCalendarFilter(t *testing.T) {
 	}
 	if _, _, err = dateWindow("2026-01-04..2026-01-03", now); err == nil {
 		t.Fatal("reversed range")
+	}
+}
+
+func TestStartupReturnsBeforeSlowProfile(t *testing.T) {
+	release := make(chan struct{})
+	a, out := testClient(t, func(*http.Request) string {
+		select {
+		case <-release:
+		case <-time.After(3 * time.Second):
+		}
+		return `{"data":{"person":{"login":"me"}}}`
+	})
+	defer close(release)
+	start := time.Now()
+	if err := a.startup(); err != nil || !strings.Contains(out.String(), "Profile loading") || time.Since(start) > time.Second {
+		t.Fatal(err, out.String())
+	}
+	t.Logf("prompt ready after %v with blocked profile", time.Since(start))
+}
+
+func TestActivityPagesOverlap(t *testing.T) {
+	var count atomic.Int32
+	ready := make(chan struct{})
+	a, _ := testClient(t, func(r *http.Request) string {
+		if r.URL.Path == "/user" {
+			return `{"login":"me"}`
+		}
+		if count.Add(1) == 3 {
+			close(ready)
+		}
+		select {
+		case <-ready:
+		case <-time.After(2 * time.Second):
+			t.Error("pages did not overlap")
+		}
+		return "[]"
+	})
+	for range 2 {
+		if err := a.run([]string{"act"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count.Load() != 3 {
+		t.Fatal("repeat act refetched pages")
+	}
+}
+
+func TestViewerSharedOnlyForOwnActivity(t *testing.T) {
+	var lookups atomic.Int32
+	a, _ := testClient(t, func(r *http.Request) string {
+		switch r.URL.Path {
+		case "/graphql":
+			return `{"data":{"person":{"login":"me"}}}`
+		case "/user":
+			lookups.Add(1)
+			return `{"login":"me"}`
+		case "/users/me/events":
+			return "[]"
+		}
+		t.Errorf("unexpected route %s", r.URL.Path)
+		return "[]"
+	})
+	for _, u := range []string{"me", ""} {
+		a.client.Clear()
+		if _, e := a.client.Profile(a.ctx, u); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := a.client.Recent(a.ctx); e != nil {
+			t.Fatal(e)
+		}
+		if lookups.Load() != 1 {
+			t.Fatal("named profiles must not authenticate activity, viewer should avoid a redundant lookup")
+		}
+	}
+	a.client.Clear()
+	if _, e := a.client.Recent(a.ctx); e != nil || lookups.Load() != 2 {
+		t.Fatal("refresh did not revalidate")
 	}
 }

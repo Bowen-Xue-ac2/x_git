@@ -127,7 +127,7 @@ func (a *App) open(s string) error {
 	}
 	switch r.Kind {
 	case "event":
-		return a.openEvent(r, false)
+		return a.openEvent(r, s, false)
 	case "repo", "dir", "local":
 		return a.cd(s)
 	case "file":

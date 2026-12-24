@@ -16,6 +16,15 @@ type helpSection struct {
 // A command may have different meanings in different lists, e.g. read 01.
 // Keep the context alongside the example for both full and focused help.
 var manual = []helpSection{
+	{"todo", "X_WORK β · Todoist", "Only the selected title and GitHub link are used. Supply your own title to replace it.", []helpExample{
+		{"todo 01", "Tag the selected PR, issue, file, notification or repo"},
+		{"todo . Check README", "Tag the current repository"},
+		{"todo", "Show tasks from all clients"},
+		{"todo add Check notes", "Add a standalone task"},
+		{"todo done T01", "Complete a displayed task"},
+		{"todo undo", "Reopen the last completed task"},
+		{"todo sync", "Refresh Todoist"},
+	}},
 	{"local", "Local Git and GitHub", "Use trusted checkouts. N always refers to the local index. Plain sync manages profile pins.", []helpExample{
 		{"local scan D:\\code", "Register Git roots through two levels"},
 		{"local", "Show registered paths and remotes"},

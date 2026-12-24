@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -89,19 +90,34 @@ func (c *Client) Recent(ctx context.Context) ([]Event, error) {
 		return nil, errors.New("login required for personal activity")
 	}
 	var viewer struct{ Login string }
-	if err := c.Get(ctx, "/user", &viewer); err != nil {
-		return nil, err
+	// Only reuse an authenticated GraphQL viewer on this client. Looking up
+	// another user's profile never changes the activity owner.
+	c.mu.Lock()
+	viewer.Login = c.viewer
+	c.mu.Unlock()
+	if viewer.Login == "" {
+		if err := c.Get(ctx, "/user", &viewer); err != nil {
+			return nil, err
+		}
 	}
 	if viewer.Login == "" {
 		return nil, errors.New("missing GitHub login")
 	}
 	seen := map[string]bool{}
 	events := []Event{}
-	for page := 1; page <= 3; page++ {
-		var batch []apiEvent
-		path := fmt.Sprintf("/users/%s/events?per_page=100&page=%d", url.PathEscape(viewer.Login), page)
-		if err := c.Get(ctx, path, &batch); err != nil {
-			return nil, err
+	var pages [3][]apiEvent
+	var errs [3]error
+	var wg sync.WaitGroup
+	for i := range pages {
+		wg.Go(func() {
+			path := fmt.Sprintf("/users/%s/events?per_page=100&page=%d", url.PathEscape(viewer.Login), i+1)
+			errs[i] = c.Get(ctx, path, &pages[i])
+		})
+	}
+	wg.Wait()
+	for i, batch := range pages {
+		if errs[i] != nil {
+			return nil, errs[i]
 		}
 		for _, v := range batch {
 			if seen[v.ID] || v.Created.IsZero() || !strings.EqualFold(v.Actor.Login, viewer.Login) {

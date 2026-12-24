@@ -1,9 +1,11 @@
-# X_git · α_6
+# X_git · X_WORK β
 
 [X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 05 / GitHub · Launch with `x_work git` or `x_git`.
 
 A GitHub terminal for PowerShell and CMD. Run `x_git`, `x_work git`, or pick 5 in X_work.
 Use `x_git --demo` for an isolated example. `x_git --help` shows grouped command examples, including the flags and the list each command expects.
+
+The X_WORK β prompt includes a Todoist panel. Run `todo 1` to tag a listed repository item or `todo .` where a current item is available. Add an optional title after the selection. The task shares the title and source link with Todoist, without posting a GitHub comment. Use `todo list`, `todo done T01`, `todo undo` or `todo sync`. For this local beta, use the Hub's `windows\build-beta.ps1` to link the local shared module.
 
 ## Finding a command
 

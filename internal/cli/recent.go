@@ -257,11 +257,13 @@ func (a *App) recent(cmd string, args []string) error {
 	if len(batch) == 0 {
 		a.printHint("No matching activity in this feed · filter reset")
 	}
-	a.printHint("open N · filter [Tab] · next / prev · refresh · act back")
+	if len(batch) > 0 {
+		a.printHint("open 01 · filter [Tab] · next / prev · refresh · act back")
+	}
 	return nil
 }
 
-func (a *App) openEvent(r row, thread bool) error {
+func (a *App) openEvent(r row, selection string, thread bool) error {
 	e := r.recent
 	a.print("\n  %s  %s · %s · %s\n", a.Strong(console.Iris, clean(e.Type)), e.At.Format("2006-01-02 15:04:05 MST"), clean(r.Name), clean(e.Action+" "+e.Ref))
 	if e.Title != "" {
@@ -278,7 +280,7 @@ func (a *App) openEvent(r row, thread bool) error {
 	}
 	if e.Number > 0 {
 		if !thread && (e.Type == "comment" || e.Type == "review") && e.Body != "" {
-			a.printHint("read N · full conversation")
+			a.printHint(fmt.Sprintf("read %s · full conversation for %s · act back", selection, r.Name))
 			return nil
 		}
 		r.Kind = "issue"
