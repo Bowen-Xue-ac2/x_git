@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const version = "α_5.1"
+const version = "α_6"
 
 type config struct {
 	Active   string
@@ -24,11 +24,13 @@ type config struct {
 	Shared   map[string]bool
 }
 type row struct {
+	recent                                *hub.Event
 	Kind, Name, Path, Repo, ID, Info, Ref string
 	Number                                int
 }
 type location struct{ Repo, Ref, Dir, SHA, Tree string }
 type App struct {
+	timeline timeline
 	console.Streams
 	ctx                 context.Context
 	client              *hub.Client
@@ -137,7 +139,9 @@ func (a *App) prefix() string {
 
 var commands = strings.Fields("home profile month week day year heatmap radar login account logout auth repo clone stars pin unpin star unstar refresh next prev open cd pwd ls tree find branch cat raw head tail download log history diff blame search grep inbox unread mentions assigned review read done mute issue pr reply close reopen assign label approve changes comment merge actions release cs vim touch mkdir rm mv upload status add discard commit push help exit")
 
-func init() { commands = append(commands, "md", "draft", "ready", "unlabel", "ci", "sync", "local") }
+func init() {
+	commands = append(commands, "md", "draft", "ready", "unlabel", "ci", "sync", "local", "act", "activity", "filter")
+}
 func (a *App) hints(words []string) []console.Hint {
 	var h []console.Hint
 	if len(words) == 1 && (words[0] == "help" || words[0] == "?") {
@@ -148,6 +152,9 @@ func (a *App) hints(words []string) []console.Hint {
 			h = append(h, console.Hint{Text: c})
 		}
 		return h
+	}
+	if words[0] == "act" || words[0] == "activity" || words[0] == "filter" {
+		return a.timeline.hints(words)
 	}
 	if words[0] == "local" {
 		if len(words) == 1 {
@@ -278,6 +285,9 @@ func (a *App) run(args []string) error {
 	}
 	c := strings.ToLower(args[0])
 	p := arg(args, 1)
+	if c == "act" || c == "activity" || c == "filter" {
+		return a.recent(c, args[1:])
+	}
 	if c == "local" {
 		return a.local(args[1:])
 	}
@@ -303,6 +313,9 @@ func (a *App) run(args []string) error {
 		return a.run([]string{"open", c})
 	}
 	if c == "next" || c == "prev" || c == "refresh" {
+		if arg(a.last, 0) == "act" {
+			return a.recent(c, nil)
+		}
 		if len(a.last) == 0 {
 			return a.home("")
 		}
@@ -354,6 +367,8 @@ func (a *App) run(args []string) error {
 	if c == "read" && len(args) == 2 {
 		if r, err := a.pick(p); err == nil {
 			switch r.Kind {
+			case "event":
+				return a.openEvent(r, true)
 			case "issue", "pr":
 				return a.thread(r)
 			case "file":

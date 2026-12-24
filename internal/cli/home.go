@@ -60,7 +60,8 @@ func (a *App) home(user string) error {
 		a.listRowsFrom(remoteCount)
 	}
 	a.print("\n  %s   %s   %s   %s   %s", a.Paint(console.Sky, "repo"), a.Paint(console.Amber, "stars"), a.Paint(console.Mint, "search"), a.Paint(console.Coral, "inbox"), a.Paint(console.Iris, "cs"))
-	if a.width < 77 {
+	a.print("   %s", a.Strong(console.Mint, "act"))
+	if a.width < 83 {
 		a.print("\n")
 	} else {
 		a.print("     ")

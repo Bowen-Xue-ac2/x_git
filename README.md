@@ -1,4 +1,4 @@
-# X_git · α_5
+# X_git · α_6
 
 [X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 05 / GitHub · Launch with `x_work git` or `x_git`.
 
@@ -39,6 +39,28 @@ The last Codespaces command only previews the connection. Remote actions require
 - `read N` marks a notification as read only with `--apply`. `open N` previews. `reply N TEXT`, `label N TEXT`, `approve N HEAD_SHA`, `merge N HEAD_SHA` and other remote writes also require a final `--apply`. Creating a release creates a GitHub draft. Codespaces and workflow runs can incur charges.
 - `sync` reads GitHub profile pins and previews pending edits. Use `pin N --local` and `unpin N --local` for device-only favorites.
 - Use `--no-color` or `--json` before a command. JSON is intended for profile and list output. Interactive color follows X_work, including when NO_COLOR=1.
+
+## Recent activity
+
+Type `act` (or `activity`) to see your own GitHub events grouped by local date, newest first. Use `filter` to list available values or press Tab after a filter key. Filters stack across commands. Commas match alternatives within a field.
+
+```text
+act
+filter org octo-org repo octo-org/app
+filter type pr,review,comment time 7d
+filter sort asc
+open 01
+act back
+filter time 2026-12-01..2026-12-07
+filter org all
+filter reset
+```
+
+Use `open N` for a comment, PR, issue, push head commit or event details. Use `read N` for the related conversation. `next` and `prev` page through matches. `refresh` fetches events again with the same filters. `act back` restores the previous activity page. Filters stay in this session and clear on account changes.
+
+Time ranges include both local dates. Choose `today`, `7d`, `14d`, `30d`, a single date or two dates separated by `..`. The [GitHub Events API](https://docs.github.com/en/rest/activity/events#list-events-for-the-authenticated-user) returns up to 300 events from the last 30 days. Results may lag, and private events depend on your authorization. Check the loaded timestamps before interpreting an empty result.
+
+From PowerShell, `x_git --json act type push time 7d` returns all matching summaries. Try `x_git --demo act` without signing in.
 
 ## Local Git and GitHub
 

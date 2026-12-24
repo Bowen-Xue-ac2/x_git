@@ -31,6 +31,14 @@ func (sample) RoundTrip(r *http.Request) (*http.Response, error) {
 	var data string
 	status := 200
 	switch p {
+	case "/user":
+		data = `{"login":"demo"}`
+	case "/users/demo/events":
+		now := time.Now().UTC()
+		data = fmt.Sprintf(`[
+		{"id":"2","type":"IssueCommentEvent","created_at":%q,"actor":{"login":"demo"},"repo":{"name":"demo/terminal"},"payload":{"action":"created","issue":%s,"comment":{"body":"Example **reply**"}}},
+		{"id":"1","type":"PushEvent","created_at":%q,"actor":{"login":"demo"},"repo":{"name":"demo/terminal"},"payload":{"head":"abcd1234","ref":"refs/heads/main"}}
+		]`, now.Format(time.RFC3339), issue, now.Add(-time.Hour).Format(time.RFC3339))
 	case "/graphql":
 		var days []Day
 		now := time.Now().UTC()

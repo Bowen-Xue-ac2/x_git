@@ -124,6 +124,7 @@ func (a *App) accounts(c, p string) error {
 		return err
 	}
 	a.rows = nil
+	a.timeline = timeline{}
 	a.here = location{}
 	a.localPath = ""
 	a.prev = location{}
