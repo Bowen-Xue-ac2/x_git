@@ -13,6 +13,7 @@ import (
 )
 
 func demo(t *testing.T, input string, args ...string) (string, error) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
 	var b bytes.Buffer
 	cmd := Command(console.Streams{In: strings.NewReader(input), Out: &b, Err: &b})
 	cmd.SetArgs(append([]string{"--demo"}, args...))

@@ -20,7 +20,7 @@ func (a *App) taskSource(ref string) (string, todo.Origin, error) {
 	var item row
 	var e error
 	if ref == "." {
-		item = row{Kind: "repo", Repo: a.here.Repo, Name: a.here.Repo}
+		item = row{Kind: "repo", Repo: a.repoName(), Name: a.repoName()}
 	} else {
 		item, e = a.pick(ref)
 	}
@@ -76,13 +76,14 @@ func (a *App) mountTodo() {
 	}
 	a.Panel = desk.NewShell(a.demo, a.Color)
 	a.Panel.StartAtTop = true
-	a.Panel.HasParent = func() bool { return a.here.Repo != "" || a.localPath != "" }
+	a.Panel.HasParent = func() bool { return a.repoName() != "" || a.localPath != "" }
 	a.Panel.Bookmark = func(line string) func() bool {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || line == "cd .." || slices.Contains([]string{"pwd", "refresh", "login", "logout", "account", "commit", "push", "add", "discard", "vim", "sync", "mkdir", "rm", "mv", "upload", "touch"}, fields[0]) {
 			return nil
 		}
 		here, prev, local, rows, last, page, user := a.here, a.prev, a.localPath, slices.Clone(a.rows), slices.Clone(a.last), a.page, a.user
+		tab, links := a.tab, slices.Clone(a.links)
 		t := a.timeline
 		t.filters = maps.Clone(t.filters)
 		t.events = slices.Clone(t.events)
@@ -91,6 +92,7 @@ func (a *App) mountTodo() {
 				return false
 			}
 			a.here, a.prev, a.localPath, a.rows, a.last, a.page, a.timeline = here, prev, local, rows, last, page, t
+			a.tab, a.links = tab, links
 			return true
 		}
 	}

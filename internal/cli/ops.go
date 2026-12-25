@@ -63,7 +63,7 @@ func (a *App) runDetail(cmd string, r row, dest string) error {
 	case "watch":
 		for i := 0; i < 30; i++ {
 			a.client.Clear()
-			var x item
+			var x struct{ Status, Conclusion string }
 			if e := a.client.Get(a.ctx, target, &x); e != nil {
 				return e
 			}

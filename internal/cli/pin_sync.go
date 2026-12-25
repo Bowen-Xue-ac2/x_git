@@ -248,5 +248,5 @@ func (a *App) pinRows(items []profilePin) {
 	for _, it := range items {
 		a.rows = append(a.rows, row{Kind: "repo", Name: it.Name})
 	}
-	a.last = []string{"sync"}
+	a.startPage("sync")
 }

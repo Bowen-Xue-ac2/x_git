@@ -48,7 +48,7 @@ func (a *App) home(user string) error {
 
 func (a *App) renderHome(user string, p hub.Profile, err error) error {
 	a.rows = nil
-	a.last = []string{"profile", user}
+	a.startPage("profile", user)
 	a.print("\n  %s  %s     %s\n", a.Strong(console.Mint, "◆  X_GIT"), a.Paint(console.Iris, version), a.Paint(console.Steel, "GITHUB  /  "+a.mode()))
 	if a.client.Token != "" || user != "" {
 		if err != nil {

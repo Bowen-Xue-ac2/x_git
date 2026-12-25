@@ -10,17 +10,18 @@ import (
 )
 
 type item struct {
-	ID                                                                                                                               any
-	Login, Name, Path, SHA, Description, Language, Title, Body, State, Status, Conclusion, Reason, HTMLURL, Message, Patch, Filename string
-	FullName                                                                                                                         string `json:"full_name"`
-	URL                                                                                                                              string `json:"html_url"`
-	RepoURL                                                                                                                          string `json:"repository_url"`
-	Display                                                                                                                          string `json:"display_title"`
-	Tag                                                                                                                              string `json:"tag_name"`
-	Number                                                                                                                           int
-	Private, Unread                                                                                                                  bool
-	User                                                                                                                             struct{ Login string }
-	Repository                                                                                                                       struct {
+	ID                                                                                                                       any
+	Login, Name, Path, SHA, Description, Language, Title, Body, State, Conclusion, Reason, HTMLURL, Message, Patch, Filename string
+	Status                                                                                                                   any    // A string for workflow runs, an object or null on issues.
+	FullName                                                                                                                 string `json:"full_name"`
+	URL                                                                                                                      string `json:"html_url"`
+	RepoURL                                                                                                                  string `json:"repository_url"`
+	Display                                                                                                                  string `json:"display_title"`
+	Tag                                                                                                                      string `json:"tag_name"`
+	Number                                                                                                                   int
+	Private, Unread                                                                                                          bool
+	User                                                                                                                     struct{ Login string }
+	Repository                                                                                                               struct {
 		FullName string `json:"full_name"`
 	}
 	Subject struct{ Title, Type, URL string }
@@ -53,6 +54,7 @@ func (a *App) browse(c string, args []string) error {
 	repo := a.here.Repo
 	base := a.baseURL()
 	kind, target, title := "", "", c
+	var tab repoTab
 	var list []item
 	var box struct {
 		Items, Codespaces, Commits []item
@@ -129,7 +131,7 @@ func (a *App) browse(c string, args []string) error {
 			title = "Unread · Inbox"
 		}
 	case "issue", "pr":
-		if p != "" {
+		if p != "" && p != "list" && p != "global" && p != "open" && p != "closed" && p != "all" && !validRepo(p) {
 			if p == "diff" || p == "checks" {
 				p, s = s, p
 			}
@@ -145,14 +147,34 @@ func (a *App) browse(c string, args []string) error {
 			}
 			return a.thread(r)
 		}
-		if repo == "" {
-			search(c, "issues", "is:open is:"+c+" involves:@me")
-			break
+		scope, state, err := a.discussionScope(p, s)
+		if err != nil {
+			return err
 		}
-		kind = c
-		target = base + "/issues"
-		if c == "pr" {
-			target = base + "/pulls"
+		repo = scope
+		if repo == "" {
+			scope = "global"
+		}
+		args = []string{c, scope, state}
+		if repo != "" && c == "pr" {
+			kind = c
+			target = "/repos/" + repo + "/pulls?state=" + state
+		} else {
+			// /repos/.../issues also returns PRs. Filter on GitHub before pagination.
+			query := "is:" + c
+			if state != "all" {
+				query = "is:" + state + " " + query
+			}
+			if repo == "" {
+				query += " involves:@me"
+			} else {
+				query += " repo:" + repo + " sort:created-desc"
+			}
+			search(c, "issues", query)
+		}
+		if repo != "" {
+			tab = repoTab{repo: repo, kind: c}
+			title = repo + " · " + map[string]string{"pr": "Pull requests", "issue": "Issues"}[c] + " · " + state
 		}
 	case "cs":
 		kind = "cs"
@@ -318,14 +340,21 @@ func (a *App) browse(c string, args []string) error {
 		case "release":
 			r.Name = x.Tag + "  " + x.Name
 		case "run":
-			r.Info = x.Status + " " + x.Conclusion
+			status, _ := x.Status.(string)
+			r.Info = status + " " + x.Conclusion
 			r.Name = x.Name + " · " + x.Display
 		case "cs":
 			r.Info = x.State + " · " + r.Repo
 		}
 		rows = append(rows, r)
 	}
-	a.last = args
+	a.startPage(args...)
+	if tab.repo != "" {
+		a.focus(tab)
+		a.repoNav()
+	} else if kind == "pr" || kind == "issue" || kind == "notice" {
+		a.printHint("open N · repo N opens its repository")
+	}
 	if c == "cs" && a.TTY && len(rows) > 0 {
 		a.printHint("cs ssh N --apply  ·  stops on exit only if started here")
 	}
@@ -351,7 +380,11 @@ func (a *App) numbered(kind, s string) (row, error) {
 	if e != nil || n < 1 {
 		return row{}, errors.New("use a positive number")
 	}
-	if a.here.Repo == "" {
+	repo := a.repoName()
+	if repo != "" && strings.HasPrefix(s, "#") {
+		return row{Repo: repo, Kind: kind, Number: n}, nil
+	}
+	if repo == "" || arg(a.last, 0) == kind && arg(a.last, 1) == "global" || arg(a.last, 0) == "search" && arg(a.last, 1) == kind {
 		if !strings.HasPrefix(s, "#") {
 			return a.selected(kind, s)
 		}
@@ -372,7 +405,7 @@ func (a *App) numbered(kind, s string) (row, error) {
 			return row{}, fmt.Errorf("#%d matches multiple repositories · %s", n, strings.Join(choices, " or "))
 		}
 	}
-	return row{Repo: a.here.Repo, Kind: kind, Number: n}, nil
+	return row{Repo: repo, Kind: kind, Number: n}, nil
 }
 func object(r row) string { return fmt.Sprintf("/repos/%s/issues/%d", r.Repo, r.Number) }
 func pull(r row) string   { return fmt.Sprintf("/repos/%s/pulls/%d", r.Repo, r.Number) }

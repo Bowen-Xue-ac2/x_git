@@ -144,7 +144,7 @@ func (a *App) local(args []string) error {
 	if len(a.rows) > 0 && a.rows[0].Kind != "local" {
 		a.rows = nil
 	}
-	a.last = []string{"local", "status", c.Path}
+	a.startPage("local", "status", c.Path)
 	return nil
 }
 

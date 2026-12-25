@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Bowen-Xue-ac2/x_git/internal/console"
+	"github.com/Bowen-Xue-ac2/x_work/drafts"
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -92,43 +92,76 @@ func (a *App) draft(p string, add bool) (*change, error) {
 	}
 	return &change{Mode: "100644", Added: true}, nil
 }
-func (a *App) vim(data []byte, ext string) ([]byte, error) {
-	if !a.TTY || !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+func (a *App) vim(x *change, p string) ([]byte, error) {
+	if !a.TTY || !utf8.Valid(x.Data) || strings.ContainsRune(string(x.Data), 0) {
 		return nil, errors.New("vim requires an interactive terminal and UTF-8 text")
 	}
-	bin, e := exec.LookPath("vim")
-	if e != nil {
-		bin, e = exec.LookPath("nvim")
+	args, err := drafts.Vim()
+	if err != nil {
+		return nil, err
 	}
-	if e != nil {
-		bin = filepath.Join(os.Getenv("ProgramFiles"), "Git", "usr", "bin", "vim.exe")
-		if _, e = os.Stat(bin); e != nil {
-			return nil, errors.New("Vim unavailable")
-		}
+	s, err := drafts.Local()
+	if err != nil {
+		return nil, err
 	}
-	f, e := os.CreateTemp("", "xgit-*"+ext)
-	if e != nil {
-		return nil, e
+	d, err := a.snapshot(p, x)
+	if err != nil {
+		return nil, err
 	}
-	defer os.Remove(f.Name())
-	_, e = f.Write(data)
-	ce := f.Close()
-	if e != nil {
-		return nil, e
+	name, err := s.Begin(d, path.Ext(p), x.Data)
+	if err != nil {
+		return nil, err
 	}
-	if ce != nil {
-		return nil, ce
+	cmd := exec.Command(args[0], append(args[1:], "--", name)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	runErr := cmd.Run()
+	if err = s.Finish(d); err != nil {
+		return nil, fmt.Errorf("draft %s · %w", d.ID, err)
 	}
-	cmd := exec.Command(bin, "-Nu", "NONE", "-i", "NONE", "-n", "-c", "set nomodeline nobackup nowritebackup noundofile nofixendofline", "-c", "syntax on", "--", f.Name())
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if e = cmd.Run(); e != nil {
-		return nil, e
+	if runErr != nil {
+		return nil, fmt.Errorf("editor stopped · recover %s · %w", d.ID, runErr)
 	}
-	return os.ReadFile(f.Name())
+	if string(d.Body) == string(x.Data) {
+		_ = s.Drop(d.ID)
+	} else {
+		a.draftID = d.ID
+	}
+	return d.Body, nil
 }
 func (a *App) edit(args []string) error {
+	c := strings.ToLower(args[0])
+	if err := a.applyEdit(args); err != nil {
+		return err
+	}
+	switch c {
+	case "status", "diff", "push":
+		return nil
+	case "vim":
+		if a.draftID != "" {
+			a.print("  Local copy · %s · drafts\n", a.draftID)
+		}
+		return nil
+	}
+	if len(a.changes) == 0 {
+		a.draftID = ""
+		return nil
+	}
+	d, err := a.snapshot("", nil)
+	if err == nil {
+		var s drafts.Store
+		s, err = drafts.Local()
+		if err == nil {
+			err = s.Save(d)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("draft in memory only · keep this window open · %w", err)
+	}
+	a.draftID = d.ID
+	a.print("  Local copy · %s · drafts\n", d.ID)
+	return nil
+}
+func (a *App) applyEdit(args []string) error {
 	if a.here.Repo == "" {
 		return errors.New("enter a repository first")
 	}
@@ -143,7 +176,7 @@ func (a *App) edit(args []string) error {
 	sort.Strings(names)
 	switch c {
 	case "status", "diff":
-		a.print("  %s  ·  draft in memory  ·  %d files\n", a.path(), len(names))
+		a.print("  %s  ·  draft %s  ·  %d files\n", a.path(), a.draftID, len(names))
 		for _, p := range names {
 			x := a.changes[p]
 			state := "modified"
@@ -222,7 +255,7 @@ func (a *App) edit(args []string) error {
 	}
 	switch c {
 	case "vim":
-		b, e := a.vim(x.Data, path.Ext(p))
+		b, e := a.vim(x, p)
 		if e != nil {
 			return e
 		}
@@ -264,7 +297,7 @@ func (a *App) edit(args []string) error {
 	} else {
 		a.changes[p] = x
 	}
-	a.print("  Draft · %s · in memory until exit\n", p)
+	a.print("  Draft · %s · not published\n", p)
 	a.delta(x)
 	return nil
 }
@@ -411,6 +444,7 @@ func (a *App) sendCommit(branch string, names []string, configValue func(string)
 		return errors.New("inspect branch before retrying · unexpected ref")
 	}
 	a.changes = nil
+	a.draftID = ""
 	a.pending = ""
 	a.here.Ref = branch
 	a.here.SHA = v.SHA

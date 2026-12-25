@@ -22,7 +22,7 @@ func (sample) RoundTrip(r *http.Request) (*http.Response, error) {
 	const repo = "demo/terminal"
 	const body = "package main\n\nfunc main() { println(\"hello\") }\n"
 	const meta = `{"full_name":"demo/terminal","default_branch":"main","language":"Go","description":"A tiny terminal app"}`
-	const issue = `{"number":7,"repository_url":"https://api.github.com/repos/demo/terminal","title":"Improve terminal colors","body":"Can we add **mint**?\n- [x] Add a sample","created_at":"2026-02-04T01:00:00Z","labels":[{"name":"design"}],"state":"open","user":{"login":"river"}}`
+	const issue = `{"number":7,"repository_url":"https://api.github.com/repos/demo/terminal","title":"Improve terminal colors","body":"Can we add **mint**?\n- [x] Add a [sample](https://github.com/demo/terminal/blob/main/src/main.go#L3)","created_at":"2026-02-04T01:00:00Z","labels":[{"name":"design"}],"state":"open","status":{"name":"In progress"},"user":{"login":"river"}}`
 	const commit = `{"sha":"abcd1234","commit":{"message":"Add example","tree":{"sha":"root"}}}`
 	if r.Body != nil {
 		defer r.Body.Close()

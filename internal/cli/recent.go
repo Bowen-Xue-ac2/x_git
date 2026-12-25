@@ -206,7 +206,7 @@ func (a *App) recent(cmd string, args []string) error {
 	pages := max(1, (len(matches)+activityPage-1)/activityPage)
 	t.page = max(1, min(t.page, pages))
 	a.timeline = t
-	a.last = []string{"act"}
+	a.startPage("act")
 	start := (t.page - 1) * activityPage
 	batch := matches[start:min(start+activityPage, len(matches))]
 	if a.jsonOut {
@@ -265,6 +265,22 @@ func (a *App) recent(cmd string, args []string) error {
 
 func (a *App) openEvent(r row, selection string, thread bool) error {
 	e := r.recent
+	if validRepo(r.Repo) {
+		if err := a.checkRepo(r.Repo); err != nil {
+			return err
+		}
+		kind := "issue"
+		if e.PR {
+			kind = "pr"
+		}
+		if e.Number == 0 {
+			kind = "commit"
+		} else if thread || e.Body == "" || e.Type != "comment" && e.Type != "review" {
+			r.Kind = kind
+			return a.thread(r)
+		}
+		a.focus(repoTab{repo: r.Repo, kind: kind, number: e.Number})
+	}
 	a.print("\n  %s  %s · %s · %s\n", a.Strong(console.Iris, clean(e.Type)), e.At.Format("2006-01-02 15:04:05 MST"), clean(r.Name), clean(e.Action+" "+e.Ref))
 	if e.Title != "" {
 		a.print("  %s\n", clean(e.Title))
@@ -273,21 +289,16 @@ func (a *App) openEvent(r row, selection string, thread bool) error {
 		a.markdown(e.Body)
 	}
 	if e.URL != "" {
-		a.printHint(e.URL)
+		a.print("  %s\n", a.markLinks(console.Safe(e.URL), ""))
 	}
 	if !validRepo(r.Repo) {
 		return nil
 	}
 	if e.Number > 0 {
-		if !thread && (e.Type == "comment" || e.Type == "review") && e.Body != "" {
-			a.printHint(fmt.Sprintf("read %s · full conversation for %s · act back", selection, r.Name))
-			return nil
-		}
-		r.Kind = "issue"
-		if e.PR {
-			r.Kind = "pr"
-		}
-		return a.thread(r)
+		a.repoNav()
+		a.linkHint()
+		a.printHint(fmt.Sprintf("read %s · full conversation for %s · act back", selection, r.Name))
+		return nil
 	}
 	if e.SHA != "" {
 		a.printHint("Commit " + e.SHA)

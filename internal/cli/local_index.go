@@ -217,7 +217,7 @@ func (a *App) scanLocal(root string) error {
 }
 
 func (a *App) listLocal(cs []checkout) error {
-	a.last = []string{"local"}
+	a.startPage("local")
 	a.rows = nil
 	if a.jsonOut {
 		return a.json(cs)

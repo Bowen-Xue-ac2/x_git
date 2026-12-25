@@ -128,7 +128,7 @@ func (a *App) accounts(c, p string) error {
 	a.here = location{}
 	a.localPath = ""
 	a.prev = location{}
-	a.last = nil
+	a.startPage()
 	if err := a.connect(); err != nil {
 		return err
 	}

@@ -70,6 +70,20 @@ func (a *App) move(to location) error {
 	return nil
 }
 func (a *App) cd(s string) error {
+	// The interactive shell restores its bookmark. In plain mode replay only
+	// the read-only list behind the detail, never the preceding user command.
+	if s == ".." && a.tab.repo != "" {
+		if a.tab.number > 0 && arg(a.last, 0) == "act" {
+			return a.recent("act", []string{"back"})
+		}
+		if a.tab.number > 0 && len(a.last) != 0 && !(a.last[0] == "ls" && a.here.Repo == "") {
+			return a.dispatch(a.last)
+		}
+		if a.tab.number > 0 {
+			return a.discussionList(a.tab.kind, a.tab.repo, "open")
+		}
+		return a.code("")
+	}
 	if s == "-" && a.prev.Repo != "" {
 		if (a.prev.Repo != a.here.Repo || a.prev.SHA != a.here.SHA || a.prev.Ref != a.here.Ref) && len(a.changes) > 0 {
 			return errors.New("draft pending")
@@ -93,8 +107,10 @@ func (a *App) cd(s string) error {
 			return a.enter(r.Name, "", "")
 		case "dir":
 			s = "/" + r.Path
-		case "pr", "issue":
+		case "pr", "issue", "notice":
 			return a.thread(r)
+		case "file", "branch", "event", "user", "run", "release", "commit", "cs":
+			return a.open(s)
 		default:
 			return errors.New("use open for a file or item")
 		}
@@ -177,6 +193,9 @@ func (a *App) treeItems(sha string, recurse bool) ([]treeItem, error) {
 	return t.Tree, nil
 }
 func (a *App) directory(cmd, q string) error {
+	if a.tab.repo != "" && a.here.Repo == "" && cmd == "ls" {
+		return a.code("")
+	}
 	if a.here.Repo == "" {
 		return a.browse("repo", []string{"repo"})
 	}
@@ -219,8 +238,9 @@ func (a *App) directory(cmd, q string) error {
 		}
 		rows = append(rows, r)
 	}
-	a.last = []string{cmd, q}
-	return a.show(a.path()+"  ·  "+short(a.here.SHA, 9), rows)
+	a.startPage(cmd, q)
+	a.repoNav()
+	return a.show(a.codePath()+"  ·  "+short(a.here.SHA, 9), rows)
 }
 func (a *App) resolveFile(s string) (row, error) {
 	if r, e := a.pick(s); e == nil {
@@ -288,15 +308,21 @@ func (a *App) file(c, s, dest string) error {
 	if c == "download" {
 		return saveNew(dest, data)
 	}
-	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+	if !readable(data) {
 		return errors.New("binary file · use download N DEST")
 	}
+	a.links = nil
+	return a.renderFile(r, data, c)
+}
+func readable(data []byte) bool { return utf8.Valid(data) && !strings.ContainsRune(string(data), 0) }
+func (a *App) renderFile(r row, data []byte, c string) error {
 	if c == "md" {
-		a.markdown(string(data))
+		a.markdownAt(string(data), markdownBase(r))
+		a.linkHint()
 		return nil
 	}
 	if c == "raw" && !a.TTY {
-		_, e = a.Out.Write(data)
+		_, e := a.Out.Write(data)
 		return e
 	}
 	lines := strings.Split(console.Safe(string(data)), "\n")

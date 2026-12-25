@@ -12,6 +12,9 @@ import (
 var spans = regexp.MustCompile("\x60[^\x60]+\x60|\\*\\*[^*]+\\*\\*|\\[[^]]+\\]\\(https?://[^)]+\\)")
 
 func (a *App) markdown(text string) {
+	a.markdownAt(text, "")
+}
+func (a *App) markdownAt(text, base string) {
 	fence := ""
 	for _, line := range strings.Split(console.Safe(text), "\n") {
 		trim := strings.TrimSpace(line)
@@ -29,6 +32,8 @@ func (a *App) markdown(text string) {
 			a.print("  ╭─ %s\n", a.Paint(console.Steel, strings.TrimPrefix(trim, fence)))
 			continue
 		}
+		line = a.markLinks(line, base)
+		trim = strings.TrimSpace(line)
 		prefix := "  "
 		switch {
 		case strings.HasPrefix(trim, "#") && strings.HasPrefix(strings.TrimLeft(trim, "#"), " "):
@@ -62,6 +67,7 @@ func (a *App) markdown(text string) {
 
 type person struct{ Login string }
 type activity struct {
+	ID                                     int64
 	Event, Body, State, Path, SHA, Message string
 	Created                                string `json:"created_at"`
 	Submitted                              string `json:"submitted_at"`
@@ -104,9 +110,15 @@ func (a *App) events(url, kind string) (out []activity, err error) {
 	return out, fmt.Errorf("showing first 2000 entries")
 }
 func (a *App) thread(r row) error {
+	return a.threadAt(r, "")
+}
+func (a *App) threadAt(r row, anchor string) error {
 	if r.Number <= 0 || !validRepo(r.Repo) || r.Kind == "notice" && r.Path != "Issue" && r.Path != "PullRequest" {
 		a.print("  %s · %s\n", clean(r.Name), clean(r.Info))
 		return nil
+	}
+	if err := a.checkRepo(r.Repo); err != nil {
+		return err
 	}
 	var v struct {
 		Title, Body, State string
@@ -137,6 +149,26 @@ func (a *App) thread(r row) error {
 			}
 		}
 	}
+	kind := "issue"
+	if isPR {
+		kind = "pr"
+	}
+	a.focus(repoTab{repo: r.Repo, kind: kind, number: r.Number})
+	// A link may not be on the preceding list. Do not leave its unrelated
+	// rows active under a different discussion's reply/review commands.
+	found := false
+	for _, selected := range a.rows {
+		if selected.Number == r.Number && strings.EqualFold(selected.Repo, r.Repo) &&
+			(selected.Kind == kind || selected.Kind == "notice" && (selected.Path == "Issue" || selected.Path == "PullRequest")) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		a.rows = []row{{Kind: kind, Repo: r.Repo, Name: fmt.Sprintf("#%d %s", r.Number, clean(v.Title)), Number: r.Number}}
+		r.Kind = kind
+	}
+	a.repoNav()
 	a.print("\n  %s  %s#%d  ·  %s\n  %s\n", a.Strong(console.Iris, typ), r.Repo, r.Number, a.Strong(console.Mint, clean(state)), a.Strong(console.Sky, clean(v.Title)))
 	var labels, assigned, reviewers []string
 	for _, x := range v.Labels {
@@ -164,7 +196,7 @@ func (a *App) thread(r row) error {
 	}
 	a.print("\n  %s  @%s  %s\n", a.Strong(console.Mint, "◆ Description"), clean(v.User.Login), stamp(v.Created))
 	if v.Body != "" {
-		a.markdown(v.Body)
+		a.markdownAt(v.Body, fmt.Sprintf("https://github.com/%s/issues/%d", r.Repo, r.Number))
 	}
 	entries, err := a.events(object(r)+"/timeline", "")
 	if err != nil {
@@ -172,7 +204,7 @@ func (a *App) thread(r row) error {
 		if len(entries) == 0 {
 			entries, err = a.events(object(r)+"/comments", "commented")
 			if err != nil {
-				return err
+				a.printHint("Comments unavailable · " + err.Error())
 			}
 		}
 	}
@@ -184,6 +216,16 @@ func (a *App) thread(r row) error {
 		entries = append(entries, inline...)
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Created < entries[j].Created })
+	if anchor != "" {
+		for _, entry := range entries {
+			id := fmt.Sprint(entry.ID)
+			if entry.ID > 0 && (anchor == "issuecomment-"+id || anchor == "discussion_r"+id || anchor == "pullrequestreview-"+id) {
+				a.print("\n  %s  @%s\n", a.Strong(console.Mint, "Linked comment"), clean(entry.User.Login))
+				a.markdown(entry.Body)
+				break
+			}
+		}
+	}
 	a.print("\n  %s\n", a.Strong(console.Iris, "Conversation"))
 	if len(entries) == 0 {
 		a.print("  No activity yet\n")
@@ -229,10 +271,11 @@ func (a *App) thread(r row) error {
 		}
 		a.print("\n  %s  %s  %s\n", a.Strong(color, "╭─ "+clean(title)), a.Strong(console.Sky, clean(who)), stamp(x.Created))
 		if x.Body != "" {
-			a.markdown(x.Body)
+			a.markdownAt(x.Body, fmt.Sprintf("https://github.com/%s/issues/%d", r.Repo, r.Number))
 		}
 		a.print("  ╰────\n")
 	}
+	a.linkHint()
 	if a.TTY {
 		for i, selected := range a.rows {
 			if selected.Repo != r.Repo || selected.Number != r.Number || selected.Kind != r.Kind {

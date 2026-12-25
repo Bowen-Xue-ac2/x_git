@@ -173,7 +173,7 @@ func (a *App) contributions(mode, anchor string, move int) error {
 			anchor = v.end.Format(ymd)
 		}
 	}
-	a.last = []string{"chart", user, anchor}
+	a.startPage("chart", user, anchor)
 	a.print("  %s   %s\n", a.Strong(console.Sky, "@"+clean(p.Login)), a.Paint(console.Soft, "Contributions"))
 	a.renderActivity(*p.Activity, v)
 	return nil

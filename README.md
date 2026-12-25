@@ -127,7 +127,7 @@ Wait for the shutdown confirmation. If the terminal closes abruptly or the netwo
 
 Enter a repository, use `vim FILE` or `touch FILE` followed by `vim FILE`, then `diff`, `add .`, `commit -m "message"`, and `push NEW-BRANCH` to preview. `push NEW-BRANCH --apply` publishes a signed commit to a new branch. Omitting NEW-BRANCH targets the current branch. Publishing requires Git with global user.name, user.email, user.signingkey, GnuPG, GitHub write access and verified signing. GitHub must verify the signature before a branch is updated. Concurrent changes can require a new branch.
 
-Drafts and prepared commit messages are in memory. Check `status` before closing a terminal. Use `download FILE NEW_DESTINATION` to export a file, `discard FILE` to drop one change, or `quit!` to abandon all changes. File previews and uploads support ordinary files up to 10 MiB. Long diffs may display sizes only. `clone OWNER/REPO NEW_DIRECTORY` uses the system Git credential configuration.
+Vim saves a local checkpoint on `:wq`. Staging and preparing a commit also save snapshots. Use `status` for the current session and `drafts` for saved versions. In a clean session, open the same account, repository, branch and revision, then enter `recover ID`. For a single Vim edit use `drafts export ID FILE` to get the text even when the branch has moved. `discard FILE` and `quit!` drop session changes but leave local recovery copies. Previews and uploads support ordinary files up to 10 MiB. Long diffs may display sizes only. `clone OWNER/REPO NEW_DIRECTORY` uses the system Git credential configuration.
 
 ## Accounts
 

@@ -40,12 +40,15 @@ type App struct {
 	width               int
 	loop, demo, jsonOut bool
 	here, prev          location
+	tab                 repoTab
+	links               []pageLink
 	localPath           string
 	rows                []row
 	last                []string
 	page                int
 	changes             map[string]*change
 	pending             string
+	draftID             string
 	demoPins            *pinPlan
 	pinBrowser          func(pinPlan, bool) error
 }
@@ -118,6 +121,16 @@ func (a *App) show(title string, rows []row) error {
 	return nil
 }
 func (a *App) path() string {
+	if a.tab.repo != "" {
+		p := "~/" + a.tab.repo + "/" + map[string]string{"pr": "pulls", "issue": "issues", "file": "blob", "commit": "commit"}[a.tab.kind]
+		if a.tab.number > 0 {
+			p += "/" + strconv.Itoa(a.tab.number)
+		}
+		return p
+	}
+	return a.codePath()
+}
+func (a *App) codePath() string {
 	if a.localPath != "" {
 		return "local " + a.localPath
 	}
@@ -140,6 +153,8 @@ func (a *App) prefix() string {
 var commands = strings.Fields("home profile month week day year heatmap radar login account logout auth repo clone stars pin unpin star unstar refresh next prev open cd pwd ls tree find branch cat raw head tail download log history diff blame search grep inbox unread mentions assigned review read done mute issue pr reply close reopen assign label approve changes comment merge actions release cs vim touch mkdir rm mv upload status add discard commit push help exit")
 
 func init() {
+	commands = append(commands, "code", "issues", "pulls", "links", "link")
+	commands = append(commands, "drafts", "recover")
 	commands = append(commands, "md", "draft", "ready", "unlabel", "ci", "sync", "local", "act", "activity", "filter")
 }
 func (a *App) hints(words []string) []console.Hint {
@@ -155,6 +170,20 @@ func (a *App) hints(words []string) []console.Hint {
 	}
 	if words[0] == "act" || words[0] == "activity" || words[0] == "filter" {
 		return a.timeline.hints(words)
+	}
+	if words[0] == "cd" {
+		return a.cdHints(words)
+	}
+	if words[0] == "link" {
+		for i, target := range a.links {
+			h = append(h, console.Hint{Text: strconv.Itoa(i + 1), Description: clean(target.target)})
+		}
+		return h
+	}
+	if words[0] == "issue" || words[0] == "pr" || words[0] == "issues" || words[0] == "pulls" {
+		for _, state := range []string{"open", "closed", "all", "global"} {
+			h = append(h, console.Hint{Text: state})
+		}
 	}
 	if words[0] == "local" {
 		if len(words) == 1 {
@@ -281,11 +310,52 @@ func (a *App) run(args []string) error {
 	if len(args) == 0 {
 		return nil
 	}
+	if isAddress(args[0]) {
+		return a.follow(args[0])
+	}
 	if topic, ok := helpTopic(args); ok {
 		return a.showHelp(topic)
 	}
 	c := strings.ToLower(args[0])
 	p := arg(args, 1)
+	switch c {
+	case "issues":
+		return a.run(append([]string{"issue"}, args[1:]...))
+	case "pulls", "prs":
+		return a.run(append([]string{"pr"}, args[1:]...))
+	case "links", "link":
+		return a.link(p)
+	case "code":
+		return a.code(p)
+	case "repo":
+		if p == "." || p == "" && a.tab.repo != "" {
+			return a.code("")
+		}
+		if _, err := strconv.Atoi(p); err == nil {
+			return a.code(p)
+		}
+	case "cd":
+		return a.changePage(args[1:])
+	case "open":
+		if linkID.MatchString(p) {
+			return a.link(p[1:])
+		}
+		if isAddress(p) {
+			return a.follow(p)
+		}
+		if (p == "repo" || p == "code") && a.tab.repo != "" {
+			return a.code("")
+		}
+		if len(args) == 2 && (p == "pr" || p == "pulls" || p == "issues" || p == "issue") {
+			return a.run(args[1:])
+		}
+	}
+	if linkID.MatchString(c) {
+		return a.link(c[1:])
+	}
+	if c == "drafts" || c == "recover" {
+		return a.recoverChanges(args)
+	}
 	if c == "todo" {
 		return a.todoCommand(args[1:])
 	}
@@ -322,6 +392,10 @@ func (a *App) run(args []string) error {
 		return a.run([]string{"open", c})
 	}
 	if c == "next" || c == "prev" || c == "refresh" {
+		if c == "refresh" && a.tab.number != 0 {
+			a.client.Clear()
+			return a.thread(row{Repo: a.tab.repo, Kind: a.tab.kind, Number: a.tab.number})
+		}
 		if arg(a.last, 0) == "act" {
 			return a.recent(c, nil)
 		}
@@ -391,15 +465,15 @@ func (a *App) run(args []string) error {
 	if c == "open" {
 		return a.open(p)
 	}
-	if c == "cd" {
-		return a.cd(tail(args, 1))
-	}
 	if c == "branch" && p != "" {
 		return a.enter(a.here.Repo, p, "")
 	}
 	if c == "repo" && (p == "open" || strings.Contains(p, "/")) {
 		if p == "open" {
 			p = arg(args, 2)
+		}
+		if isAddress(p) {
+			return a.follow(p)
 		}
 		return a.enter(p, "", "")
 	}
@@ -418,8 +492,13 @@ func (a *App) run(args []string) error {
 	if isWrite(c, p) {
 		return a.write(args)
 	}
+	before := a.page
 	a.page = 1
-	return a.dispatch(args)
+	err := a.dispatch(args)
+	if err != nil || (c == "issue" || c == "pr") && a.tab.number != 0 {
+		a.page = before
+	}
+	return err
 }
 func (a *App) dispatch(args []string) error {
 	c, p := strings.ToLower(args[0]), arg(args, 1)
